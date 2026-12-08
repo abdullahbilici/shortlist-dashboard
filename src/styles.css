@@ -328,7 +328,7 @@ svg { flex-shrink: 0; }
   transition: width 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-/* ---------- home ---------- */
+/* ---------- dashboard ---------- */
 
 .hero .display { margin-bottom: 24px; }
 .hero .progress { max-width: 560px; }
@@ -1778,7 +1778,7 @@ button.activity-row:hover { background: var(--fill); }
   .stats { justify-content: flex-start; gap: 24px 48px; }
 }
 
-/* home: less air between the stats and the room list */
+/* dashboard: less air between the stats and the group list */
 .hero + .section-head { margin-top: 32px; } /* same as the bar → stats gap */
 
 /* less dead space at the bottom of every page */
@@ -1805,7 +1805,7 @@ button.activity-row:hover { background: var(--fill); }
   .crumb.wide-only { display: none; }
 }
 
-/* back button: home-screen app only */
+/* back button: installed app only */
 .back-btn { display: none; }
 html.standalone .back-btn { display: grid; margin-left: -10px; margin-right: 2px; color: var(--text); }
 

@@ -45,7 +45,7 @@ export const ROOM_ICONS: Record<string, LucideIcon> = {
 }
 
 export function RoomIcon({ name, size = 20, strokeWidth = 1.75 }: { name: string; size?: number; strokeWidth?: number }) {
-  const Icon = ROOM_ICONS[name] ?? House
+  const Icon = ROOM_ICONS[name] ?? Package
   return <Icon size={size} strokeWidth={strokeWidth} aria-hidden />
 }
 

@@ -3,15 +3,15 @@
  * Shared by the Vite build (page title, web manifest) and the app itself.
  */
 export type AppConfig = {
-  /** Shown in the top bar, the browser tab and under the home-screen icon. */
+  /** Shown in the top bar, the browser tab and under the app icon on a phone. */
   name: string
   /** One line on the sign-in screen. */
   tagline: string
-  /** Small label above the progress number on the home screen. */
+  /** Small label above the progress number on the dashboard. */
   headline: string
-  /** Lucide icon key for the logo, one of the room icon keys (house, sofa, bed, ...). */
+  /** Lucide icon key for the logo, one of the group icon keys (package, laptop, tv, ...). */
   icon: string
-  /** Accent colour used for the home-screen app chrome. */
+  /** Accent colour used for the installed app's status bar. */
   themeColor: string
 }
 

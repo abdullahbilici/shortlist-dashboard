@@ -124,7 +124,7 @@ export function TopBar({
       <div className="topbar-inner">
         <div className="topbar-left">
           {crumbs.length > 0 && (
-            // only visible in the home-screen app (see html.standalone), where there is no browser back button
+            // only visible in the installed app (see html.standalone), where there is no browser back button
             <button
               type="button"
               className="icon-btn back-btn"

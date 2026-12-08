@@ -1,21 +1,21 @@
 # Shortlist
 
 A small shared app for deciding together what to buy. Collect the options, compare them, talk about
-them, and keep track of what has been chosen and bought — for furnishing a home, equipping an office,
-a renovation, a hobby setup, or any project where several people pick things from many stores.
+them, and keep track of what has been chosen and bought — for equipping an office, a renovation, a
+studio or workshop, an event, or any project where several people pick things from many stores.
 
-Everything is organised as **groups → needs → candidates**: a group is an area of the project (a room,
-a workshop corner, a trip), a need is something you have to get (a sofa, a drill, a tent), and
-candidates are the actual products you are considering for it.
+Everything is organised as **groups → needs → candidates**: a group is an area of the project (a
+meeting room, a workshop corner, a stage), a need is something you have to get (a desk, a drill, a
+speaker), and candidates are the actual products you are considering for it.
 
 It runs entirely on Cloudflare's free tier (Workers + D1), installs on a phone like an app, and is
-protected by a single shared password, so it is meant for a household, a team or a small group.
+protected by a single shared password, so it is meant for a team, a family or a small group.
 
 > The interface is in Turkish and currently calls groups *Oda* ("room"). All code, comments and docs are
-> in English. The screenshots show the built-in starter list for furnishing a home.
+> in English. The screenshots use a made-up office setup.
 
 <p>
-  <img src="docs/screenshots/home.png" alt="Home screen: progress, totals and rooms" width="100%">
+  <img src="docs/screenshots/dashboard.png" alt="Dashboard: progress, totals and groups" width="100%">
 </p>
 
 <p>
@@ -24,15 +24,15 @@ protected by a single shared password, so it is meant for a household, a team or
 </p>
 
 <p>
-  <img src="docs/screenshots/mobile-home.png" alt="Home screen on a phone, dark mode" width="24%">
+  <img src="docs/screenshots/mobile-dashboard.png" alt="Dashboard on a phone, dark mode" width="24%">
   <img src="docs/screenshots/mobile-need-grid.png" alt="Candidates as a grid on a phone" width="24%">
   <img src="docs/screenshots/mobile-activity.png" alt="Recent updates panel on a phone" width="24%">
-  <img src="docs/screenshots/all-candidates.png" alt="All candidates, grouped by room" width="24%">
+  <img src="docs/screenshots/all-candidates.png" alt="All candidates, grouped by group" width="24%">
 </p>
 
 ## What it does
 
-- **Groups, needs and candidates.** A group (living room, kitchen, garage…) has needs (sofa, curtains,
+- **Groups, needs and candidates.** A group (desk area, meeting room, storage…) has needs (desk, chairs,
   shelving…), and every need collects candidates — the actual products you are considering.
 - **Paste a link, get the details.** The title, photo and price are read from the store page. Stores
   that block automated requests can be filled in by hand.
@@ -42,13 +42,13 @@ protected by a single shared password, so it is meant for a household, a team or
 - **Statuses.** Candidates are *Aday* (considering), *Favori*, *Seçildi* (chosen), *Alındı* (bought) or
   *Elendi* (ruled out). A need follows its candidates automatically: one bought → the need is done.
 - **Comments per candidate**, with link previews and photos.
-- **All candidates** in one place: filter by status, search, sort by price or room, list or grid.
+- **All candidates** in one place: filter by status, search, sort by price or group, list or grid.
 - **Totals.** Spent (bought) and still to buy (chosen), plus overall progress.
 - **Recent updates.** Who added, changed, commented or deleted what, with unread markers.
 - **Ordering.** Drag groups, needs and candidates into your own order.
-- **Phone friendly.** Bottom sheets you can swipe away, long-press menus, works as a home-screen app.
-- **A ready starter list.** New installs come with common rooms and needs for furnishing a home, so you
-  can start right away; replace it with your own list for other kinds of projects.
+- **Phone friendly.** Bottom sheets you can swipe away, long-press menus, can be installed like an app.
+- **Optional starter list.** Pre-fill a fresh install with your own groups and needs so nobody has to
+  type them one by one.
 
 ## How it is built
 
@@ -76,7 +76,7 @@ git clone <this repo> shortlist-dashboard
 cd shortlist-dashboard
 npm install
 cp .dev.vars.example .dev.vars        # set APP_PASSWORD for local use
-npm run db:migrate:local             # creates a local SQLite database with the starter list
+npm run db:migrate:local             # creates the local SQLite database
 npm run dev                          # builds the app and serves it on http://localhost:8787
 ```
 
@@ -102,7 +102,7 @@ You need a (free) Cloudflare account.
    npx wrangler d1 create shortlist
    ```
 
-3. **Create the tables** (this also adds the starter list):
+3. **Create the tables:**
 
    ```bash
    npm run db:migrate:remote
@@ -139,29 +139,29 @@ you like and rebuild:
 
 | Variable | Default | Used for |
 | --- | --- | --- |
-| `VITE_APP_NAME` | `Liste` | Top bar, browser tab, name under the home-screen icon |
+| `VITE_APP_NAME` | `Liste` | Top bar, browser tab, name under the app icon on a phone |
 | `VITE_APP_TAGLINE` | `Alınacakları birlikte seçtiğimiz yer.` | Sign-in screen |
 | `VITE_APP_HEADLINE` | `İlerleme` | Label above the progress number |
-| `VITE_APP_ICON` | `package` | Logo; any group icon key (`house`, `sofa`, `laptop`, `shirt`, `package`…) |
+| `VITE_APP_ICON` | `package` | Logo; any group icon key (`package`, `laptop`, `tv`, `desk`, `shirt`…) |
 | `VITE_APP_THEME_COLOR` | `#2f5d4e` | Phone status bar colour for the installed app |
 
-For a home setup, for example: `VITE_APP_NAME=Ev`, `VITE_APP_HEADLINE=Ev kurulumu`, `VITE_APP_ICON=house`
-(that is what the screenshots use). The home-screen icon itself is `public/icon.svg` (plus the PNG
-versions next to it).
+The screenshots use `VITE_APP_NAME=Ofis`, `VITE_APP_HEADLINE=Ofis kurulumu`, `VITE_APP_ICON=laptop`.
+The installed app's icon itself is `public/icon.svg` (plus the PNG versions next to it).
 
-**The starter list** comes from `migrations/0003_seed_essentials.sql` (rooms and needs for furnishing a
-home). For another kind of project, edit or empty that file before the first `db:migrate`; it only fills
-an empty database. Afterwards, groups and needs are managed in the app.
+**Starter list.** `migrations/0003_starter_list.sql` is empty by default. Add your groups and needs there
+(the file shows the format) before the first `db:migrate` and every fresh install starts with them.
+Afterwards, groups and needs are managed in the app.
 
 ## Using it
 
-- **Add a group** from the home screen, **add needs** from the group screen (type and press Enter).
+- **Add a group** from the dashboard, **add needs** from the group screen (type and press Enter).
 - **Add a candidate** on a need: paste the store link and the details fill in. You can also take a
   photo in the shop and type the name and price yourself.
 - **Edit in place:** tap a title or note (or its pencil) to change it.
 - **Delete or open** anything with a right click or a long press.
 - **Reorder** by dragging the grip handle; sorting by price is a menu choice on the candidate list.
-- **Install on a phone:** open the site in Safari or Chrome → *Share* / menu → *Add to Home Screen*.
+- **Install on a phone:** open the site in Safari or Chrome and use *Share* / the browser menu to add it
+  to the phone.
   The installed app gets its own back button, since there is no browser bar.
 - Everyone types their own display name on first sign-in; it is shown on comments and in the
   recent-updates panel and remembered on that device.
@@ -173,5 +173,5 @@ an empty database. Afterwards, groups and needs are managed in the app.
 - **One password for everyone.** There are no individual accounts. Wrong passwords are slowed down, the
   site asks search engines not to index it, and the session cookie is HttpOnly and Secure.
 - **Free tier limits.** On Cloudflare's free plan a D1 database can grow to 500 MB and serve millions of
-  row reads a day, which is far more than a household needs; compressed photos are small enough that
+  row reads a day, which is far more than a small group needs; compressed photos are small enough that
   thousands fit.

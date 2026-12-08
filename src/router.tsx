@@ -29,7 +29,7 @@ export function usePath(): string {
   return path
 }
 
-/** True when the app runs from the home screen (no browser back button there). */
+/** True when the app runs installed on the device (no browser back button there). */
 export function isStandalone(): boolean {
   return (
     window.matchMedia?.('(display-mode: standalone)').matches ||

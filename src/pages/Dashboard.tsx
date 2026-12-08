@@ -13,7 +13,7 @@ import { ActivityBell } from '../components/ActivityPanel'
 
 export function RoomEditor({ room, onClose, onSaved }: { room?: Room; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(room?.name ?? '')
-  const [icon, setIcon] = useState(room?.icon ?? 'house')
+  const [icon, setIcon] = useState(room?.icon ?? 'package')
 
   return (
     <Sheet title={room ? 'Odayı düzenle' : 'Yeni oda'} onClose={onClose}>
@@ -71,7 +71,7 @@ export function RoomEditor({ room, onClose, onSaved }: { room?: Room; onClose: (
   )
 }
 
-export function Home() {
+export function Dashboard() {
   const { data, error, reload } = useData<{ rooms: Room[] }>('/rooms')
   const [adding, setAdding] = useState(false)
   const menu = useContextMenu()

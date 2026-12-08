@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, AuthError, getName } from './api'
 import { isStandalone, usePath } from './router'
-import { Home } from './pages/Home'
+import { Dashboard } from './pages/Dashboard'
 import { RoomPage } from './pages/RoomPage'
 import { NeedPage } from './pages/NeedPage'
 import { ItemPage } from './pages/ItemPage'
@@ -20,7 +20,7 @@ function Routes() {
   if (kind === 'n' && id) return <NeedPage key={id} id={id} />
   if (kind === 'i' && id) return <ItemPage key={id} id={id} />
   if (kind === 'urunler') return <ProductsPage />
-  return <Home />
+  return <Dashboard />
 }
 
 function App() {

@@ -16,7 +16,7 @@ const app = new Hono<Ctx>().basePath('/api')
 async function sessionToken(password: string): Promise<string> {
   const enc = new TextEncoder()
   const key = await crypto.subtle.importKey('raw', enc.encode(password), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-  const sig = await crypto.subtle.sign('HMAC', key, enc.encode('homedesign-session-v1'))
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode('shortlist-session-v1'))
   return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
@@ -257,7 +257,7 @@ app.post('/rooms', async (c) => {
   const name = str(b.name, 80)
   if (!name) return c.json({ error: 'İsim gerekli' }, 400)
   const last = await c.env.DB.prepare('SELECT COALESCE(MAX(sort), -1) AS s FROM rooms').first<{ s: number }>()
-  const room = { id: newId(), name, icon: str(b.icon, 32) || 'house', sort: (last?.s ?? -1) + 1, created_at: now() }
+  const room = { id: newId(), name, icon: str(b.icon, 32) || 'package', sort: (last?.s ?? -1) + 1, created_at: now() }
   await c.env.DB.prepare('INSERT INTO rooms (id, name, icon, sort, created_at) VALUES (?, ?, ?, ?, ?)')
     .bind(room.id, room.name, room.icon, room.sort, room.created_at)
     .run()
@@ -632,7 +632,7 @@ app.post('/images', async (c) => {
   await c.env.DB.prepare('INSERT INTO images (id, mime, size, data, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(id, mime, data.byteLength, data, actor(c), now())
     .run()
-  // housekeeping: drop day-old uploads that never got attached (e.g. a photo removed before posting)
+  // cleanup: drop day-old uploads that never got attached (e.g. a photo removed before posting)
   await c.env.DB.prepare(
     `DELETE FROM images WHERE created_at < ?
        AND NOT EXISTS (SELECT 1 FROM items WHERE image_url = '/api/images/' || images.id)
