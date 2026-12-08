@@ -1,5 +1,5 @@
 {
-  "name": "home-shortlist",
+  "name": "shortlist-dashboard",
   "private": true,
   "type": "module",
   "scripts": {
@@ -7,8 +7,8 @@
     "watch": "vite build --watch",
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.worker.json --noEmit && tsc -p tsconfig.node.json --noEmit",
-    "db:migrate:local": "wrangler d1 migrations apply homedesign --local",
-    "db:migrate:remote": "wrangler d1 migrations apply homedesign --remote",
+    "db:migrate:local": "wrangler d1 migrations apply shortlist --local",
+    "db:migrate:remote": "wrangler d1 migrations apply shortlist --remote",
     "deploy": "vite build && wrangler deploy"
   },
   "dependencies": {
@@ -29,5 +29,5 @@
     "vite": "^8.4.2",
     "wrangler": "^4.172.0"
   },
-  "description": "A shared shortlist for furnishing a home: rooms, needs, candidates, prices, photos and comments. Runs on Cloudflare Workers + D1."
+  "description": "A shared shortlist for anything you are buying together: groups, needs, candidates, prices, photos and comments. Runs on Cloudflare Workers + D1."
 }

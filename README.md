@@ -1,13 +1,18 @@
-# Home Shortlist
+# Shortlist
 
-A small shared app for deciding what to buy when you set up a home — or for any project where you
-collect options before buying. Organise everything as **rooms → needs → candidates**, paste store links,
-compare prices, leave comments and photos, and see what the others changed since you last looked.
+A small shared app for deciding together what to buy. Collect the options, compare them, talk about
+them, and keep track of what has been chosen and bought — for furnishing a home, equipping an office,
+a renovation, a hobby setup, or any project where several people pick things from many stores.
+
+Everything is organised as **groups → needs → candidates**: a group is an area of the project (a room,
+a workshop corner, a trip), a need is something you have to get (a sofa, a drill, a tent), and
+candidates are the actual products you are considering for it.
 
 It runs entirely on Cloudflare's free tier (Workers + D1), installs on a phone like an app, and is
-protected by a single shared password, so it is meant for a household or a small group.
+protected by a single shared password, so it is meant for a household, a team or a small group.
 
-> The interface is in Turkish. All code, comments and docs are in English.
+> The interface is in Turkish and currently calls groups *Oda* ("room"). All code, comments and docs are
+> in English. The screenshots show the built-in starter list for furnishing a home.
 
 <p>
   <img src="docs/screenshots/home.png" alt="Home screen: progress, totals and rooms" width="100%">
@@ -27,8 +32,8 @@ protected by a single shared password, so it is meant for a household or a small
 
 ## What it does
 
-- **Rooms, needs and candidates.** A room (living room, kitchen…) has needs (sofa, curtains…), and every
-  need collects candidates — the actual products you are considering.
+- **Groups, needs and candidates.** A group (living room, kitchen, garage…) has needs (sofa, curtains,
+  shelving…), and every need collects candidates — the actual products you are considering.
 - **Paste a link, get the details.** The title, photo and price are read from the store page. Stores
   that block automated requests can be filled in by hand.
 - **Photos.** Take or pick a photo, or paste one from the clipboard (Cmd/Ctrl+V on a computer, "Paste"
@@ -40,10 +45,10 @@ protected by a single shared password, so it is meant for a household or a small
 - **All candidates** in one place: filter by status, search, sort by price or room, list or grid.
 - **Totals.** Spent (bought) and still to buy (chosen), plus overall progress.
 - **Recent updates.** Who added, changed, commented or deleted what, with unread markers.
-- **Ordering.** Drag rooms, needs and candidates into your own order.
+- **Ordering.** Drag groups, needs and candidates into your own order.
 - **Phone friendly.** Bottom sheets you can swipe away, long-press menus, works as a home-screen app.
-- **New installs start with a ready list** of common rooms and needs, so nobody has to type "sofa,
-  coffee table, curtains…" by hand.
+- **A ready starter list.** New installs come with common rooms and needs for furnishing a home, so you
+  can start right away; replace it with your own list for other kinds of projects.
 
 ## How it is built
 
@@ -57,7 +62,7 @@ protected by a single shared password, so it is meant for a household or a small
 ```
 worker/          API (index.ts) and link preview parsing (preview.ts)
 src/             React app: pages/, components/, api.ts, styles.css
-migrations/      D1 schema and the default room/need list (0003_seed_essentials.sql)
+migrations/      D1 schema and the starter list (0003_seed_essentials.sql)
 public/          icons and robots.txt
 app.config.ts    branding read from VITE_* environment variables
 ```
@@ -67,11 +72,11 @@ app.config.ts    branding read from VITE_* environment variables
 Requirements: Node.js 20 or newer.
 
 ```bash
-git clone <this repo> home-shortlist
-cd home-shortlist
+git clone <this repo> shortlist-dashboard
+cd shortlist-dashboard
 npm install
 cp .dev.vars.example .dev.vars        # set APP_PASSWORD for local use
-npm run db:migrate:local             # creates a local SQLite database with the default rooms
+npm run db:migrate:local             # creates a local SQLite database with the starter list
 npm run dev                          # builds the app and serves it on http://localhost:8787
 ```
 
@@ -94,10 +99,10 @@ You need a (free) Cloudflare account.
 2. **Create the database** and copy the `database_id` it prints into `wrangler.jsonc`:
 
    ```bash
-   npx wrangler d1 create homedesign
+   npx wrangler d1 create shortlist
    ```
 
-3. **Create the tables** (this also adds the default rooms and needs):
+3. **Create the tables** (this also adds the starter list):
 
    ```bash
    npm run db:migrate:remote
@@ -115,13 +120,13 @@ You need a (free) Cloudflare account.
    npx wrangler secret put APP_PASSWORD
    ```
 
-The app is now live on `https://homedesign.<your-account>.workers.dev`.
+The app is now live on `https://shortlist.<your-account>.workers.dev`.
 
 **Your own domain (optional).** If the domain is on the same Cloudflare account, add a route to
 `wrangler.jsonc` and deploy again; Cloudflare creates the DNS record for you:
 
 ```jsonc
-"routes": [{ "pattern": "home.example.com", "custom_domain": true }]
+"routes": [{ "pattern": "shortlist.example.com", "custom_domain": true }]
 ```
 
 **Updating later:** pull the changes, then run `npm run db:migrate:remote` (if there are new migrations)
@@ -134,21 +139,23 @@ you like and rebuild:
 
 | Variable | Default | Used for |
 | --- | --- | --- |
-| `VITE_APP_NAME` | `Ev` | Top bar, browser tab, name under the home-screen icon |
+| `VITE_APP_NAME` | `Liste` | Top bar, browser tab, name under the home-screen icon |
 | `VITE_APP_TAGLINE` | `Alınacakları birlikte seçtiğimiz yer.` | Sign-in screen |
-| `VITE_APP_HEADLINE` | `Ev kurulumu` | Label above the progress number |
-| `VITE_APP_ICON` | `house` | Logo; any room icon key (`sofa`, `bed`, `cooking-pot`, `package`…) |
+| `VITE_APP_HEADLINE` | `İlerleme` | Label above the progress number |
+| `VITE_APP_ICON` | `package` | Logo; any group icon key (`house`, `sofa`, `laptop`, `shirt`, `package`…) |
 | `VITE_APP_THEME_COLOR` | `#2f5d4e` | Phone status bar colour for the installed app |
 
-The home-screen icon itself is `public/icon.svg` (plus the PNG versions next to it).
+For a home setup, for example: `VITE_APP_NAME=Ev`, `VITE_APP_HEADLINE=Ev kurulumu`, `VITE_APP_ICON=house`
+(that is what the screenshots use). The home-screen icon itself is `public/icon.svg` (plus the PNG
+versions next to it).
 
-**Default rooms and needs** come from `migrations/0003_seed_essentials.sql`. Edit that file before the
-first `db:migrate` to start with your own list; it only fills an empty database. Afterwards, rooms and
-needs are managed in the app.
+**The starter list** comes from `migrations/0003_seed_essentials.sql` (rooms and needs for furnishing a
+home). For another kind of project, edit or empty that file before the first `db:migrate`; it only fills
+an empty database. Afterwards, groups and needs are managed in the app.
 
 ## Using it
 
-- **Add a room** from the home screen, **add needs** from the room screen (type and press Enter).
+- **Add a group** from the home screen, **add needs** from the group screen (type and press Enter).
 - **Add a candidate** on a need: paste the store link and the details fill in. You can also take a
   photo in the shop and type the name and price yourself.
 - **Edit in place:** tap a title or note (or its pencil) to change it.

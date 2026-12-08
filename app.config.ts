@@ -17,10 +17,10 @@ export type AppConfig = {
 
 export function readAppConfig(env: Record<string, string | undefined>): AppConfig {
   return {
-    name: env.VITE_APP_NAME || 'Ev',
+    name: env.VITE_APP_NAME || 'Liste',
     tagline: env.VITE_APP_TAGLINE || 'Alınacakları birlikte seçtiğimiz yer.',
-    headline: env.VITE_APP_HEADLINE || 'Ev kurulumu',
-    icon: env.VITE_APP_ICON || 'house',
+    headline: env.VITE_APP_HEADLINE || 'İlerleme',
+    icon: env.VITE_APP_ICON || 'package',
     themeColor: env.VITE_APP_THEME_COLOR || '#2f5d4e',
   }
 }
