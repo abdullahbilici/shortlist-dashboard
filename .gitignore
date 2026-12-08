@@ -1,0 +1,12 @@
+node_modules
+dist
+.wrangler
+.dev.vars
+.env
+.env.*
+!.env.example
+.playwright-mcp
+.claude
+.DS_Store
+# private: production config and demo-data tooling
+local

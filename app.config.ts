@@ -1,0 +1,26 @@
+/**
+ * Branding, read from environment variables at build time (see .env.example).
+ * Shared by the Vite build (page title, web manifest) and the app itself.
+ */
+export type AppConfig = {
+  /** Shown in the top bar, the browser tab and under the home-screen icon. */
+  name: string
+  /** One line on the sign-in screen. */
+  tagline: string
+  /** Small label above the progress number on the home screen. */
+  headline: string
+  /** Lucide icon key for the logo, one of the room icon keys (house, sofa, bed, ...). */
+  icon: string
+  /** Accent colour used for the home-screen app chrome. */
+  themeColor: string
+}
+
+export function readAppConfig(env: Record<string, string | undefined>): AppConfig {
+  return {
+    name: env.VITE_APP_NAME || 'Ev',
+    tagline: env.VITE_APP_TAGLINE || 'Alınacakları birlikte seçtiğimiz yer.',
+    headline: env.VITE_APP_HEADLINE || 'Ev kurulumu',
+    icon: env.VITE_APP_ICON || 'house',
+    themeColor: env.VITE_APP_THEME_COLOR || '#2f5d4e',
+  }
+}

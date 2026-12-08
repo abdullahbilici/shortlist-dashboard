@@ -1,0 +1,682 @@
+import { Hono, type Context } from 'hono'
+import { getCookie, setCookie } from 'hono/cookie'
+import { fetchPreview, firstUrl, parsePrice } from './preview'
+
+type Env = { DB: D1Database; APP_PASSWORD: string }
+type Ctx = { Bindings: Env }
+
+const SESSION_COOKIE = 'hd_session'
+const NEED_STATUSES = ['open', 'decided', 'done']
+const ITEM_STATUSES = ['candidate', 'favorite', 'chosen', 'rejected', 'bought']
+
+const app = new Hono<Ctx>().basePath('/api')
+
+// ---------- auth ----------
+
+async function sessionToken(password: string): Promise<string> {
+  const enc = new TextEncoder()
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode('homedesign-session-v1'))
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const ea = new TextEncoder().encode(a)
+  const eb = new TextEncoder().encode(b)
+  let diff = ea.length ^ eb.length
+  for (let i = 0; i < Math.max(ea.length, eb.length); i++) diff |= (ea[i] ?? 0) ^ (eb[i] ?? 0)
+  return diff === 0
+}
+
+app.post('/login', async (c) => {
+  if (!c.env.APP_PASSWORD) return c.json({ error: 'Server password is not configured' }, 500)
+  const body = await c.req.json<{ password?: unknown }>().catch(() => ({} as { password?: unknown }))
+  if (typeof body.password !== 'string' || !safeEqual(body.password, c.env.APP_PASSWORD)) {
+    await new Promise((r) => setTimeout(r, 800))
+    return c.json({ error: 'Şifre yanlış' }, 401)
+  }
+  setCookie(c, SESSION_COOKIE, await sessionToken(c.env.APP_PASSWORD), {
+    httpOnly: true,
+    // Safari refuses Secure cookies on http://localhost, so only mark them Secure over HTTPS.
+    secure: new URL(c.req.url).protocol === 'https:',
+    sameSite: 'Lax',
+    path: '/',
+    maxAge: 60 * 60 * 24 * 400,
+  })
+  return c.json({ ok: true })
+})
+
+app.use('*', async (c, next) => {
+  if (c.req.path === '/api/login') return next()
+  const token = getCookie(c, SESSION_COOKIE)
+  if (!c.env.APP_PASSWORD || !token || !safeEqual(token, await sessionToken(c.env.APP_PASSWORD))) {
+    return c.json({ error: 'unauthorized' }, 401)
+  }
+  await next()
+})
+
+app.get('/me', (c) => c.json({ ok: true }))
+
+// ---------- helpers ----------
+
+const now = () => Date.now()
+const newId = () => crypto.randomUUID()
+
+function str(v: unknown, max = 2000): string | undefined {
+  if (typeof v !== 'string') return undefined
+  return v.trim().slice(0, max)
+}
+
+function price(v: unknown): number | null | undefined {
+  if (v === null || v === '') return null
+  if (typeof v === 'number' && Number.isFinite(v)) return v
+  if (typeof v === 'string') return parsePrice(v) ?? undefined
+  return undefined
+}
+
+function httpUrl(v: unknown): string | undefined {
+  const s = str(v, 2000)
+  if (s === undefined || s === '') return s
+  try {
+    const u = new URL(s)
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.toString() : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const IMAGE_PATH = /^\/api\/images\/[0-9a-f-]{36}$/
+
+/** An http(s) URL, or the path of a photo uploaded to this app. */
+function imageUrl(v: unknown): string | undefined {
+  const s = str(v, 2000)
+  if (s && IMAGE_PATH.test(s)) return s
+  return httpUrl(s)
+}
+
+async function body(c: { req: { json: <T>() => Promise<T> } }): Promise<Record<string, unknown>> {
+  return c.req.json<Record<string, unknown>>().catch(() => ({}))
+}
+
+/** Runs an UPDATE with only the provided, whitelisted fields. */
+async function patch(db: D1Database, table: string, id: string, fields: Record<string, unknown>) {
+  const entries = Object.entries(fields).filter(([, v]) => v !== undefined)
+  if (entries.length === 0) return
+  const set = entries.map(([k]) => `${k} = ?`).join(', ')
+  await db
+    .prepare(`UPDATE ${table} SET ${set} WHERE id = ?`)
+    .bind(...entries.map(([, v]) => v), id)
+    .run()
+}
+
+// ---------- activity ----------
+
+type Action =
+  | 'room_created'
+  | 'need_created'
+  | 'item_created'
+  | 'post_created'
+  | 'need_status'
+  | 'item_status'
+  | 'note_updated'
+  | 'renamed'
+  | 'deleted'
+
+/** Display name of whoever made the request (sent by the client, URI-encoded). */
+function actor(c: Context<Ctx>, b?: Record<string, unknown>): string {
+  const raw = c.req.header('x-author')
+  if (raw) {
+    try {
+      return decodeURIComponent(raw).trim().slice(0, 60)
+    } catch {
+      /* fall through */
+    }
+  }
+  return str(b?.author, 60) ?? ''
+}
+
+async function log(
+  c: Context<Ctx>,
+  entry: { action: Action; subject: string; context?: string; detail?: string; link?: string; actor?: string },
+) {
+  try {
+    await c.env.DB.prepare(
+      'INSERT INTO activity (id, actor, action, subject, context, detail, link, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    )
+      .bind(
+        newId(),
+        entry.actor ?? actor(c),
+        entry.action,
+        entry.subject.slice(0, 200),
+        (entry.context ?? '').slice(0, 200),
+        (entry.detail ?? '').slice(0, 160),
+        entry.link ?? '',
+        now(),
+      )
+      .run()
+  } catch (err) {
+    // the feed is a side channel; never fail the actual change because of it
+    console.error('activity log failed', err)
+  }
+}
+
+/** Removes links to a page that no longer exists, so the feed does not point at 404s. */
+async function unlink(c: Context<Ctx>, links: string[]) {
+  if (!links.length) return
+  await c.env.DB.prepare(`UPDATE activity SET link = '' WHERE link IN (${links.map(() => '?').join(', ')})`)
+    .bind(...links)
+    .run()
+}
+
+/**
+ * Uploaded photos used by a set of items and their comments, collected before those rows are deleted.
+ * `itemIds` is a SQL subquery returning item ids with a single `?` parameter.
+ */
+async function photosOf(c: Context<Ctx>, itemIds: string, param: string): Promise<string[]> {
+  const { results } = await c.env.DB.prepare(
+    `SELECT image_url AS url FROM items WHERE id IN (${itemIds}) AND image_url LIKE '/api/images/%'
+     UNION
+     SELECT image_url AS url FROM posts WHERE item_id IN (${itemIds}) AND image_url LIKE '/api/images/%'`,
+  )
+    .bind(param, param)
+    .all<{ url: string }>()
+  return results.map((r) => r.url)
+}
+
+/** Deletes uploaded photos that nothing points to any more. */
+async function prunePhotos(c: Context<Ctx>, urls: string[]) {
+  const ids = urls.filter((u) => IMAGE_PATH.test(u)).map((u) => u.slice('/api/images/'.length))
+  if (!ids.length) return
+  try {
+    await c.env.DB.batch(
+      ids.map((id) =>
+        c.env.DB.prepare(
+          `DELETE FROM images WHERE id = ?1
+             AND NOT EXISTS (SELECT 1 FROM items WHERE image_url = '/api/images/' || ?1)
+             AND NOT EXISTS (SELECT 1 FROM posts WHERE image_url = '/api/images/' || ?1)`,
+        ).bind(id),
+      ),
+    )
+  } catch (err) {
+    console.error('photo cleanup failed', err)
+  }
+}
+
+/**
+ * Keeps a need's status in line with its candidates: any bought → done, else any chosen → decided.
+ * When neither is left, a need that was done/decided goes back to open.
+ */
+async function syncNeedStatus(c: Context<Ctx>, needId: string) {
+  const row = await c.env.DB.prepare(
+    `SELECT n.title, n.status,
+       EXISTS (SELECT 1 FROM items WHERE need_id = n.id AND status = 'bought') AS has_bought,
+       EXISTS (SELECT 1 FROM items WHERE need_id = n.id AND status = 'chosen') AS has_chosen
+     FROM needs n WHERE n.id = ?`,
+  )
+    .bind(needId)
+    .first<{ title: string; status: string; has_bought: number; has_chosen: number }>()
+  if (!row) return
+  const next = row.has_bought ? 'done' : row.has_chosen ? 'decided' : 'open'
+  if (next === row.status) return
+  await c.env.DB.prepare('UPDATE needs SET status = ?, updated_at = ? WHERE id = ?').bind(next, now(), needId).run()
+  await log(c, { action: 'need_status', subject: row.title, detail: next, link: `/n/${needId}` })
+}
+
+app.get('/activity', async (c) => {
+  const limit = Math.min(Number(c.req.query('limit')) || 80, 200)
+  const { results } = await c.env.DB.prepare('SELECT * FROM activity ORDER BY created_at DESC LIMIT ?').bind(limit).all()
+  return c.json({ activity: results })
+})
+
+// ---------- rooms ----------
+
+app.get('/rooms', async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT r.*,
+       (SELECT COUNT(*) FROM needs n WHERE n.room_id = r.id) AS need_count,
+       (SELECT COUNT(*) FROM needs n WHERE n.room_id = r.id AND n.status = 'done') AS done_count,
+       (SELECT COUNT(*) FROM needs n WHERE n.room_id = r.id AND n.status = 'decided') AS decided_count,
+       (SELECT COUNT(*) FROM items i JOIN needs n ON n.id = i.need_id WHERE n.room_id = r.id) AS item_count,
+       (SELECT COALESCE(SUM(i.price), 0) FROM items i JOIN needs n ON n.id = i.need_id
+          WHERE n.room_id = r.id AND i.status IN ('chosen', 'bought')) AS chosen_total,
+       (SELECT COUNT(*) FROM items i JOIN needs n ON n.id = i.need_id
+          WHERE n.room_id = r.id AND i.status = 'chosen') AS chosen_items,
+       (SELECT COUNT(*) FROM items i JOIN needs n ON n.id = i.need_id
+          WHERE n.room_id = r.id AND i.status = 'bought') AS bought_items,
+       (SELECT COALESCE(SUM(i.price), 0) FROM items i JOIN needs n ON n.id = i.need_id
+          WHERE n.room_id = r.id AND i.status = 'chosen') AS planned_total,
+       (SELECT COALESCE(SUM(i.price), 0) FROM items i JOIN needs n ON n.id = i.need_id
+          WHERE n.room_id = r.id AND i.status = 'bought') AS spent_total
+     FROM rooms r ORDER BY r.sort, r.created_at`,
+  ).all()
+  return c.json({ rooms: results })
+})
+
+app.post('/rooms', async (c) => {
+  const b = await body(c)
+  const name = str(b.name, 80)
+  if (!name) return c.json({ error: 'İsim gerekli' }, 400)
+  const last = await c.env.DB.prepare('SELECT COALESCE(MAX(sort), -1) AS s FROM rooms').first<{ s: number }>()
+  const room = { id: newId(), name, icon: str(b.icon, 32) || 'house', sort: (last?.s ?? -1) + 1, created_at: now() }
+  await c.env.DB.prepare('INSERT INTO rooms (id, name, icon, sort, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(room.id, room.name, room.icon, room.sort, room.created_at)
+    .run()
+  await log(c, { action: 'room_created', subject: room.name, link: `/r/${room.id}` })
+  return c.json({ room })
+})
+
+app.get('/rooms/:id', async (c) => {
+  const id = c.req.param('id')
+  const room = await c.env.DB.prepare('SELECT * FROM rooms WHERE id = ?').bind(id).first()
+  if (!room) return c.json({ error: 'Oda bulunamadı' }, 404)
+  const [needs, items] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `SELECT n.*,
+         (SELECT COUNT(*) FROM items i WHERE i.need_id = n.id AND i.status != 'rejected') AS item_count
+       FROM needs n WHERE n.room_id = ?
+       ORDER BY n.sort, n.created_at`,
+    ).bind(id),
+    c.env.DB.prepare(
+      `SELECT i.id, i.need_id, i.title, i.image_url, i.status, i.price FROM items i
+       JOIN needs n ON n.id = i.need_id
+       WHERE n.room_id = ? AND i.status != 'rejected'
+       ORDER BY CASE i.status WHEN 'bought' THEN 0 WHEN 'chosen' THEN 1 WHEN 'favorite' THEN 2 ELSE 3 END, i.created_at`,
+    ).bind(id),
+  ])
+  return c.json({ room, needs: needs.results, items: items.results })
+})
+
+/** Reads `{ ids: string[] }` from the body; returns null when it is not a list of ids. */
+async function orderedIds(c: { req: { json: <T>() => Promise<T> } }): Promise<string[] | null> {
+  const b = await body(c)
+  if (!Array.isArray(b.ids) || b.ids.length > 500 || !b.ids.every((x) => typeof x === 'string')) return null
+  return b.ids as string[]
+}
+
+app.put('/rooms/order', async (c) => {
+  const ids = await orderedIds(c)
+  if (!ids) return c.json({ error: 'Geçersiz sıra' }, 400)
+  if (ids.length) {
+    await c.env.DB.batch(ids.map((id, i) => c.env.DB.prepare('UPDATE rooms SET sort = ? WHERE id = ?').bind(i, id)))
+  }
+  return c.json({ ok: true })
+})
+
+app.put('/rooms/:id/needs/order', async (c) => {
+  const ids = await orderedIds(c)
+  if (!ids) return c.json({ error: 'Geçersiz sıra' }, 400)
+  const roomId = c.req.param('id')
+  if (ids.length) {
+    await c.env.DB.batch(
+      ids.map((id, i) => c.env.DB.prepare('UPDATE needs SET sort = ? WHERE id = ? AND room_id = ?').bind(i, id, roomId)),
+    )
+  }
+  return c.json({ ok: true })
+})
+
+app.put('/needs/:id/items/order', async (c) => {
+  const ids = await orderedIds(c)
+  if (!ids) return c.json({ error: 'Geçersiz sıra' }, 400)
+  const needId = c.req.param('id')
+  if (ids.length) {
+    await c.env.DB.batch(
+      ids.map((id, i) => c.env.DB.prepare('UPDATE items SET sort = ? WHERE id = ? AND need_id = ?').bind(i, id, needId)),
+    )
+  }
+  return c.json({ ok: true })
+})
+
+app.patch('/rooms/:id', async (c) => {
+  const id = c.req.param('id')
+  const b = await body(c)
+  const name = str(b.name, 80)
+  const notes = str(b.notes, 5000)
+  const old = await c.env.DB.prepare('SELECT name, notes FROM rooms WHERE id = ?').bind(id).first<{ name: string; notes: string }>()
+  if (!old) return c.json({ error: 'Oda bulunamadı' }, 404)
+  await patch(c.env.DB, 'rooms', id, { name: name || undefined, icon: str(b.icon, 32) || undefined, notes })
+  const link = `/r/${id}`
+  if (name && name !== old.name) await log(c, { action: 'renamed', subject: name, detail: old.name, context: 'room', link })
+  if (notes && notes !== old.notes) {
+    await log(c, { action: 'note_updated', subject: name || old.name, context: 'room', detail: notes, link })
+  }
+  return c.json({ ok: true })
+})
+
+app.delete('/rooms/:id', async (c) => {
+  const id = c.req.param('id')
+  const db = c.env.DB
+  const room = await db.prepare('SELECT name FROM rooms WHERE id = ?').bind(id).first<{ name: string }>()
+  if (!room) return c.json({ ok: true })
+  const photos = await photosOf(
+    c,
+    'SELECT i.id FROM items i JOIN needs n ON n.id = i.need_id WHERE n.room_id = ?',
+    id,
+  )
+  await db.batch([
+    db.prepare(
+      'DELETE FROM posts WHERE item_id IN (SELECT i.id FROM items i JOIN needs n ON n.id = i.need_id WHERE n.room_id = ?)',
+    ).bind(id),
+    db.prepare('DELETE FROM items WHERE need_id IN (SELECT id FROM needs WHERE room_id = ?)').bind(id),
+    db.prepare('DELETE FROM needs WHERE room_id = ?').bind(id),
+    db.prepare('DELETE FROM rooms WHERE id = ?').bind(id),
+  ])
+  await prunePhotos(c, photos)
+  await unlink(c, [`/r/${id}`])
+  await log(c, { action: 'deleted', subject: room.name, context: 'room' })
+  return c.json({ ok: true })
+})
+
+// ---------- needs ----------
+
+app.post('/rooms/:id/needs', async (c) => {
+  const roomId = c.req.param('id')
+  const b = await body(c)
+  const title = str(b.title, 120)
+  if (!title) return c.json({ error: 'Başlık gerekli' }, 400)
+  const room = await c.env.DB.prepare('SELECT id, name FROM rooms WHERE id = ?').bind(roomId).first<{ name: string }>()
+  if (!room) return c.json({ error: 'Oda bulunamadı' }, 404)
+  const t = now()
+  const last = await c.env.DB.prepare('SELECT COALESCE(MAX(sort), -1) AS s FROM needs WHERE room_id = ?')
+    .bind(roomId)
+    .first<{ s: number }>()
+  const need = {
+    id: newId(),
+    room_id: roomId,
+    title,
+    notes: str(b.notes, 5000) ?? '',
+    status: 'open',
+    sort: (last?.s ?? -1) + 1,
+    created_at: t,
+    updated_at: t,
+  }
+  await c.env.DB.prepare(
+    'INSERT INTO needs (id, room_id, title, notes, status, sort, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+  )
+    .bind(need.id, need.room_id, need.title, need.notes, need.status, need.sort, need.created_at, need.updated_at)
+    .run()
+  await log(c, { action: 'need_created', subject: need.title, context: room.name, link: `/n/${need.id}` })
+  return c.json({ need })
+})
+
+app.get('/needs/:id', async (c) => {
+  const id = c.req.param('id')
+  const need = await c.env.DB.prepare('SELECT * FROM needs WHERE id = ?').bind(id).first<{ room_id: string }>()
+  if (!need) return c.json({ error: 'İhtiyaç bulunamadı' }, 404)
+  const [room, items] = await c.env.DB.batch([
+    c.env.DB.prepare('SELECT id, name, icon FROM rooms WHERE id = ?').bind(need.room_id),
+    c.env.DB.prepare(
+      `SELECT i.*, (SELECT COUNT(*) FROM posts p WHERE p.item_id = i.id) AS post_count
+       FROM items i WHERE i.need_id = ?
+       ORDER BY i.sort, i.created_at DESC`,
+    ).bind(id),
+  ])
+  return c.json({ need, room: room.results[0], items: items.results })
+})
+
+app.patch('/needs/:id', async (c) => {
+  const id = c.req.param('id')
+  const b = await body(c)
+  const old = await c.env.DB.prepare('SELECT title, notes, status FROM needs WHERE id = ?')
+    .bind(id)
+    .first<{ title: string; notes: string; status: string }>()
+  if (!old) return c.json({ error: 'İhtiyaç bulunamadı' }, 404)
+  const rawStatus = str(b.status, 20)
+  const status = rawStatus && NEED_STATUSES.includes(rawStatus) ? rawStatus : undefined
+  const title = str(b.title, 120) || undefined
+  const notes = str(b.notes, 5000)
+  await patch(c.env.DB, 'needs', id, { title, notes, status, updated_at: now() })
+  const subject = title ?? old.title
+  const link = `/n/${id}`
+  if (title && title !== old.title) await log(c, { action: 'renamed', subject, detail: old.title, context: 'need', link })
+  if (status && status !== old.status) await log(c, { action: 'need_status', subject, detail: status, link })
+  if (notes && notes !== old.notes) await log(c, { action: 'note_updated', subject, context: 'need', detail: notes, link })
+  return c.json({ ok: true })
+})
+
+app.delete('/needs/:id', async (c) => {
+  const id = c.req.param('id')
+  const db = c.env.DB
+  const need = await db.prepare('SELECT title FROM needs WHERE id = ?').bind(id).first<{ title: string }>()
+  if (!need) return c.json({ ok: true })
+  const photos = await photosOf(c, 'SELECT id FROM items WHERE need_id = ?', id)
+  await db.batch([
+    db.prepare('DELETE FROM posts WHERE item_id IN (SELECT id FROM items WHERE need_id = ?)').bind(id),
+    db.prepare('DELETE FROM items WHERE need_id = ?').bind(id),
+    db.prepare('DELETE FROM needs WHERE id = ?').bind(id),
+  ])
+  await prunePhotos(c, photos)
+  await unlink(c, [`/n/${id}`])
+  await log(c, { action: 'deleted', subject: need.title, context: 'need' })
+  return c.json({ ok: true })
+})
+
+// ---------- items ----------
+
+app.post('/needs/:id/items', async (c) => {
+  const needId = c.req.param('id')
+  const b = await body(c)
+  const title = str(b.title, 200)
+  if (!title) return c.json({ error: 'Başlık gerekli' }, 400)
+  const need = await c.env.DB.prepare('SELECT id, title FROM needs WHERE id = ?').bind(needId).first<{ title: string }>()
+  if (!need) return c.json({ error: 'İhtiyaç bulunamadı' }, 404)
+  const url = httpUrl(b.url) ?? ''
+  const t = now()
+  // new candidates go to the front of the list
+  const first = await c.env.DB.prepare('SELECT COALESCE(MIN(sort), 1) AS s FROM items WHERE need_id = ?')
+    .bind(needId)
+    .first<{ s: number }>()
+  const item = {
+    id: newId(),
+    need_id: needId,
+    title,
+    url,
+    image_url: imageUrl(b.image_url) ?? '',
+    price: price(b.price) ?? null,
+    currency: str(b.currency, 8) || 'TRY',
+    store: str(b.store, 80) || (url ? new URL(url).hostname.replace(/^www\./, '') : ''),
+    notes: str(b.notes, 5000) ?? '',
+    status: 'candidate',
+    created_by: actor(c, b),
+    created_at: t,
+    updated_at: t,
+    sort: (first?.s ?? 1) - 1,
+  }
+  await c.env.DB.prepare(
+    `INSERT INTO items (id, need_id, title, url, image_url, price, currency, store, notes, status, created_by, created_at, updated_at, sort)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(...Object.values(item))
+    .run()
+  await log(c, { action: 'item_created', subject: item.title, context: need.title, link: `/i/${item.id}` })
+  return c.json({ item })
+})
+
+app.get('/items', async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT i.id, i.need_id, i.title, i.url, i.image_url, i.price, i.currency, i.store, i.status,
+            i.created_by, i.created_at, i.updated_at, i.sort,
+            n.title AS need_title, n.sort AS need_sort, r.id AS room_id, r.name AS room_name, r.icon AS room_icon,
+            r.sort AS room_sort,
+            (SELECT COUNT(*) FROM posts p WHERE p.item_id = i.id) AS post_count
+     FROM items i
+     JOIN needs n ON n.id = i.need_id
+     JOIN rooms r ON r.id = n.room_id
+     ORDER BY i.created_at DESC`,
+  ).all()
+  return c.json({ items: results })
+})
+
+app.get('/items/:id', async (c) => {
+  const id = c.req.param('id')
+  const item = await c.env.DB.prepare('SELECT * FROM items WHERE id = ?').bind(id).first<{ need_id: string }>()
+  if (!item) return c.json({ error: 'Aday bulunamadı' }, 404)
+  const need = await c.env.DB.prepare('SELECT id, title, room_id FROM needs WHERE id = ?')
+    .bind(item.need_id)
+    .first<{ room_id: string }>()
+  const [room, posts] = await c.env.DB.batch([
+    c.env.DB.prepare('SELECT id, name, icon FROM rooms WHERE id = ?').bind(need?.room_id ?? ''),
+    c.env.DB.prepare('SELECT * FROM posts WHERE item_id = ? ORDER BY created_at').bind(id),
+  ])
+  return c.json({ item, need, room: room.results[0], posts: posts.results })
+})
+
+app.patch('/items/:id', async (c) => {
+  const id = c.req.param('id')
+  const b = await body(c)
+  const old = await c.env.DB.prepare(
+    'SELECT i.title, i.status, i.image_url, i.need_id, n.title AS need_title FROM items i LEFT JOIN needs n ON n.id = i.need_id WHERE i.id = ?',
+  )
+    .bind(id)
+    .first<{ title: string; status: string; image_url: string; need_id: string; need_title: string | null }>()
+  if (!old) return c.json({ error: 'Aday bulunamadı' }, 404)
+  const status = str(b.status, 20)
+  await patch(c.env.DB, 'items', id, {
+    title: str(b.title, 200) || undefined,
+    url: httpUrl(b.url),
+    image_url: imageUrl(b.image_url),
+    price: price(b.price),
+    store: str(b.store, 80),
+    notes: str(b.notes, 5000),
+    status: status && ITEM_STATUSES.includes(status) ? status : undefined,
+    updated_at: now(),
+  })
+  // a replaced or removed uploaded photo is no longer needed
+  const newImage = imageUrl(b.image_url)
+  if (newImage !== undefined && newImage !== old.image_url) await prunePhotos(c, [old.image_url])
+  if (status && ITEM_STATUSES.includes(status) && status !== old.status) {
+    const subject = str(b.title, 200) || old.title
+    await log(c, { action: 'item_status', subject, context: old.need_title ?? '', detail: status, link: `/i/${id}` })
+    await syncNeedStatus(c, old.need_id)
+  }
+  return c.json({ ok: true })
+})
+
+app.delete('/items/:id', async (c) => {
+  const id = c.req.param('id')
+  const item = await c.env.DB.prepare('SELECT title, need_id FROM items WHERE id = ?')
+    .bind(id)
+    .first<{ title: string; need_id: string }>()
+  if (!item) return c.json({ ok: true })
+  const photos = await photosOf(c, 'SELECT ?', id)
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM posts WHERE item_id = ?').bind(id),
+    c.env.DB.prepare('DELETE FROM items WHERE id = ?').bind(id),
+  ])
+  await prunePhotos(c, photos)
+  await unlink(c, [`/i/${id}`])
+  await log(c, { action: 'deleted', subject: item.title, context: 'item' })
+  await syncNeedStatus(c, item.need_id)
+  return c.json({ ok: true })
+})
+
+// ---------- feed posts ----------
+
+app.post('/items/:id/posts', async (c) => {
+  const itemId = c.req.param('id')
+  const b = await body(c)
+  const text = str(b.body, 5000) ?? ''
+  const photo = imageUrl(b.image_url) ?? ''
+  if (!text && !photo) return c.json({ error: 'Boş yorum' }, 400)
+  const item = await c.env.DB.prepare('SELECT id, title FROM items WHERE id = ?').bind(itemId).first<{ title: string }>()
+  if (!item) return c.json({ error: 'Aday bulunamadı' }, 404)
+
+  const link = firstUrl(text)
+  const preview = link ? await fetchPreview(link).catch(() => null) : null
+  const post = {
+    id: newId(),
+    item_id: itemId,
+    author: actor(c, b),
+    body: text,
+    link_url: link ?? '',
+    link_title: preview?.title ?? '',
+    link_image: preview?.image ?? '',
+    created_at: now(),
+    image_url: photo,
+  }
+  await c.env.DB.prepare(
+    `INSERT INTO posts (id, item_id, author, body, link_url, link_title, link_image, created_at, image_url)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(...Object.values(post))
+    .run()
+  await log(c, {
+    action: 'post_created',
+    subject: item.title,
+    detail: text || 'Fotoğraf paylaştı',
+    link: `/i/${itemId}`,
+    actor: post.author,
+  })
+  return c.json({ post })
+})
+
+app.delete('/posts/:id', async (c) => {
+  const id = c.req.param('id')
+  const post = await c.env.DB.prepare('SELECT image_url FROM posts WHERE id = ?').bind(id).first<{ image_url: string }>()
+  await c.env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(id).run()
+  if (post?.image_url) await prunePhotos(c, [post.image_url])
+  return c.json({ ok: true })
+})
+
+// ---------- photos ----------
+
+const IMAGE_TYPES = ['image/webp', 'image/jpeg', 'image/png']
+const MAX_IMAGE_BYTES = 1_500_000
+
+app.post('/images', async (c) => {
+  const mime = (c.req.header('content-type') ?? '').split(';')[0].trim()
+  if (!IMAGE_TYPES.includes(mime)) return c.json({ error: 'Desteklenmeyen dosya türü' }, 415)
+  const data = await c.req.arrayBuffer()
+  if (data.byteLength === 0) return c.json({ error: 'Boş dosya' }, 400)
+  if (data.byteLength > MAX_IMAGE_BYTES) return c.json({ error: 'Fotoğraf çok büyük' }, 413)
+  const id = newId()
+  await c.env.DB.prepare('INSERT INTO images (id, mime, size, data, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(id, mime, data.byteLength, data, actor(c), now())
+    .run()
+  // housekeeping: drop day-old uploads that never got attached (e.g. a photo removed before posting)
+  await c.env.DB.prepare(
+    `DELETE FROM images WHERE created_at < ?
+       AND NOT EXISTS (SELECT 1 FROM items WHERE image_url = '/api/images/' || images.id)
+       AND NOT EXISTS (SELECT 1 FROM posts WHERE image_url = '/api/images/' || images.id)`,
+  )
+    .bind(now() - 86_400_000)
+    .run()
+    .catch((err) => console.error('stale photo cleanup failed', err))
+  return c.json({ url: `/api/images/${id}` })
+})
+
+app.get('/images/:id', async (c) => {
+  const row = await c.env.DB.prepare('SELECT mime, data FROM images WHERE id = ?')
+    .bind(c.req.param('id'))
+    .first<{ mime: string; data: ArrayBuffer | number[] }>()
+  if (!row) return c.json({ error: 'Fotoğraf bulunamadı' }, 404)
+  const bytes = row.data instanceof ArrayBuffer ? new Uint8Array(row.data) : new Uint8Array(row.data)
+  return new Response(bytes, {
+    headers: {
+      'content-type': row.mime,
+      // ids are never reused, so the browser can keep the file forever
+      'cache-control': 'private, max-age=31536000, immutable',
+    },
+  })
+})
+
+// ---------- link preview ----------
+
+app.post('/preview', async (c) => {
+  const b = await body(c)
+  const url = httpUrl(b.url)
+  if (!url) return c.json({ error: 'Geçersiz link' }, 400)
+  try {
+    return c.json({ preview: await fetchPreview(url) })
+  } catch (err) {
+    console.warn('preview failed', { url, error: String(err) })
+    return c.json({ preview: { url, title: '', image: '', price: null, currency: '', store: new URL(url).hostname.replace(/^www\./, '') } })
+  }
+})
+
+app.notFound((c) => c.json({ error: 'Not found' }, 404))
+app.onError((err, c) => {
+  console.error(err)
+  return c.json({ error: 'Sunucu hatası' }, 500)
+})
+
+export default app

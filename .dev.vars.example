@@ -1,0 +1,2 @@
+# Copy to .dev.vars for local development. The shared password everyone signs in with.
+APP_PASSWORD=change-me
