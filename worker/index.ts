@@ -2,7 +2,12 @@ import { Hono, type Context } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
 import { fetchPreview, firstUrl, parsePrice } from './preview'
 
-type Env = { DB: D1Database; APP_PASSWORD: string }
+type Env = {
+  DB: D1Database
+  APP_PASSWORD: string
+  /** Optional tag every new need starts with (e.g. "zorunlu"). Set as a Worker variable. */
+  DEFAULT_NEED_TAG?: string
+}
 type Ctx = { Bindings: Env }
 
 const SESSION_COOKIE = 'hd_session'
@@ -499,8 +504,18 @@ app.post('/rooms/:id/needs', async (c) => {
   )
     .bind(need.id, need.room_id, need.title, need.notes, need.status, need.sort, need.created_at, need.updated_at)
     .run()
+  const defaultTag = cleanTag(c.env.DEFAULT_NEED_TAG)
+  if (defaultTag) {
+    await c.env.DB.batch([
+      c.env.DB.prepare('INSERT OR IGNORE INTO tags (id, name, created_at) VALUES (?, ?, ?)').bind(newId(), defaultTag, t),
+      c.env.DB.prepare('INSERT OR IGNORE INTO need_tags (need_id, tag_id) SELECT ?, id FROM tags WHERE name = ?').bind(
+        need.id,
+        defaultTag,
+      ),
+    ])
+  }
   await log(c, { action: 'need_created', subject: need.title, context: room.name, link: `/n/${need.id}` })
-  return c.json({ need })
+  return c.json({ need: { ...need, tags: defaultTag ? [defaultTag] : [] } })
 })
 
 app.get('/needs/:id', async (c) => {
