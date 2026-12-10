@@ -1983,3 +1983,6 @@ button.section-link { border: 0; background: transparent; padding: 0; cursor: po
 
 .tag-stats { margin: 24px 0 0; }
 .filter-summary { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; }
+
+/* dashboard tag rows have money on the right; keep the grip clear of it */
+.tag-list .sortable .list-row { padding-right: 40px; }

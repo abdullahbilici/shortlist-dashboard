@@ -8,7 +8,7 @@ import { NEED_STATUS, ROOM_ICONS, RoomIcon } from '../icons'
 import { Link } from '../router'
 import { SortableItem, SortableList, useOrderedList } from '../components/Sortable'
 import { useContextMenu } from '../components/ContextMenu'
-import { matchesTag, TagChips, TagFilter } from '../components/Tags'
+import { byTagOrder, matchesTag, TagChips, TagFilter, useTagNames } from '../components/Tags'
 
 type RoomItem = Pick<Item, 'id' | 'need_id' | 'title' | 'image_url' | 'status' | 'price'>
 
@@ -16,6 +16,7 @@ export function RoomPage({ id }: { id: string }) {
   const { data, error, reload } = useData<{ room: Room; needs: Need[]; items: RoomItem[] }>(`/rooms/${id}`)
   const [pickingIcon, setPickingIcon] = useState(false)
   const [tagFilter, setTagFilter] = useState('')
+  const tagOrder = useTagNames()
   const menu = useContextMenu()
   const [title, setTitle] = useState('')
   const [busy, setBusy] = useState(false)
@@ -56,7 +57,7 @@ export function RoomPage({ id }: { id: string }) {
   }
   const done = data?.needs.filter((n) => n.status === 'done').length ?? 0
 
-  const roomTags = [...new Set(needs.flatMap((n) => n.tags ?? []))].sort((a, b) => a.localeCompare(b, 'tr'))
+  const roomTags = byTagOrder([...new Set(needs.flatMap((n) => n.tags ?? []))], tagOrder)
   const shownNeeds = needs.filter((n) => matchesTag(n.tags, tagFilter))
   const shownItems = shownNeeds.flatMap((n) => itemsByNeed.get(n.id) ?? [])
   const priceOf = (status: string) =>

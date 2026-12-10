@@ -159,6 +159,12 @@ export function TagEditor({ tags, onChange }: { tags: string[]; onChange: (names
   )
 }
 
+/** Sorts tag names by the user's custom tag order (`order`, as returned by the API); unknown ones last. */
+export function byTagOrder(names: string[], order: string[]): string[] {
+  const rank = new Map(order.map((n, i) => [norm(n), i]))
+  return [...names].sort((a, b) => (rank.get(norm(a)) ?? 1e9) - (rank.get(norm(b)) ?? 1e9) || a.localeCompare(b, 'tr'))
+}
+
 export const UNTAGGED = '__untagged__'
 
 /** Does an entity with `tags` pass the tag filter? '' = all, UNTAGGED = no tags. */

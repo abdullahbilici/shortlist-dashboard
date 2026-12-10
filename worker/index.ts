@@ -241,7 +241,7 @@ async function tagsByNeed(c: Context<Ctx>, needIds?: string[]): Promise<Map<stri
   if (needIds && needIds.length === 0) return map
   const where = needIds ? `WHERE nt.need_id IN (${needIds.map(() => '?').join(', ')})` : ''
   const { results } = await c.env.DB.prepare(
-    `SELECT nt.need_id, t.name FROM need_tags nt JOIN tags t ON t.id = nt.tag_id ${where} ORDER BY t.name COLLATE NOCASE`,
+    `SELECT nt.need_id, t.name FROM need_tags nt JOIN tags t ON t.id = nt.tag_id ${where} ORDER BY t.sort, t.name COLLATE NOCASE`,
   )
     .bind(...(needIds ?? []))
     .all<{ need_id: string; name: string }>()
@@ -274,7 +274,7 @@ app.get('/tags', async (c) => {
      JOIN need_tags nt ON nt.tag_id = t.id
      JOIN needs n ON n.id = nt.need_id
      GROUP BY t.id
-     ORDER BY t.name COLLATE NOCASE`,
+     ORDER BY t.sort, t.name COLLATE NOCASE`,
   ).all()
   return c.json({ tags: results })
 })
@@ -295,7 +295,13 @@ app.put('/needs/:id/tags', async (c) => {
   const db = c.env.DB
   const t = now()
   await db.batch([
-    ...names.map((n) => db.prepare('INSERT OR IGNORE INTO tags (id, name, created_at) VALUES (?, ?, ?)').bind(newId(), n, t)),
+    ...names.map((n) =>
+      db
+        .prepare(
+          'INSERT OR IGNORE INTO tags (id, name, created_at, sort) VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort), -1) + 1 FROM tags))',
+        )
+        .bind(newId(), n, t),
+    ),
     db.prepare('DELETE FROM need_tags WHERE need_id = ?').bind(needId),
     ...names.map((n) =>
       db.prepare('INSERT OR IGNORE INTO need_tags (need_id, tag_id) SELECT ?, id FROM tags WHERE name = ?').bind(needId, n),
@@ -304,6 +310,15 @@ app.put('/needs/:id/tags', async (c) => {
   await pruneTags(c)
   const tags = (await tagsByNeed(c, [needId])).get(needId) ?? []
   return c.json({ tags })
+})
+
+app.put('/tags/order', async (c) => {
+  const ids = await orderedIds(c)
+  if (!ids) return c.json({ error: 'Geçersiz sıra' }, 400)
+  if (ids.length) {
+    await c.env.DB.batch(ids.map((id, i) => c.env.DB.prepare('UPDATE tags SET sort = ? WHERE id = ?').bind(i, id)))
+  }
+  return c.json({ ok: true })
 })
 
 app.patch('/tags/:id', async (c) => {
@@ -507,7 +522,9 @@ app.post('/rooms/:id/needs', async (c) => {
   const defaultTag = cleanTag(c.env.DEFAULT_NEED_TAG)
   if (defaultTag) {
     await c.env.DB.batch([
-      c.env.DB.prepare('INSERT OR IGNORE INTO tags (id, name, created_at) VALUES (?, ?, ?)').bind(newId(), defaultTag, t),
+      c.env.DB.prepare(
+        'INSERT OR IGNORE INTO tags (id, name, created_at, sort) VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort), -1) + 1 FROM tags))',
+      ).bind(newId(), defaultTag, t),
       c.env.DB.prepare('INSERT OR IGNORE INTO need_tags (need_id, tag_id) SELECT ?, id FROM tags WHERE name = ?').bind(
         need.id,
         defaultTag,

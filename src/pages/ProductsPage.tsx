@@ -14,7 +14,7 @@ import {
 } from '../components/ItemViews'
 import { formatPrice } from '../format'
 import { ITEM_STATUS, RoomIcon } from '../icons'
-import { matchesTag, TagFilter } from '../components/Tags'
+import { byTagOrder, matchesTag, TagFilter, useTagNames } from '../components/Tags'
 import { Link } from '../router'
 
 type Filter = 'all' | ItemStatus
@@ -79,9 +79,10 @@ export function ProductsPage() {
   }
 
   const everything = data?.items ?? []
+  const tagOrder = useTagNames()
   const tagOptions = useMemo(
-    () => [...new Set(everything.flatMap((it) => it.tags ?? []))].sort((a, b) => a.localeCompare(b, 'tr')),
-    [everything],
+    () => byTagOrder([...new Set(everything.flatMap((it) => it.tags ?? []))], tagOrder),
+    [everything, tagOrder],
   )
   // the tag filter narrows everything below it, including the status tab counts
   const all = useMemo(() => everything.filter((it) => matchesTag(it.tags, tag)), [everything, tag])
