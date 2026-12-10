@@ -103,6 +103,18 @@ export function ProductsPage() {
   }, [all, filter, query, sort])
 
   const total = visible.reduce((s, it) => s + (it.price ?? 0), 0)
+
+  // summary for the selected tag, across all statuses (independent of the status tab)
+  const tagSummary = useMemo(() => {
+    if (!tag) return null
+    const sum = (status: string) => all.filter((it) => it.status === status).reduce((s, it) => s + (it.price ?? 0), 0)
+    return {
+      chosen: counts.chosen ?? 0,
+      bought: counts.bought ?? 0,
+      spent: sum('bought'),
+      planned: sum('chosen'),
+    }
+  }, [tag, all, counts])
   const current = FILTERS.find((f) => f.key === filter)!
 
   const groups = useMemo(() => {
@@ -140,6 +152,27 @@ export function ProductsPage() {
               {visible.length} aday
               {total > 0 && <> · toplam {formatPrice(total)}</>}
             </p>
+
+            {tagSummary && (
+              <dl className="stats tag-stats">
+                <div className="stat">
+                  <dt>{ITEM_STATUS.chosen.label}</dt>
+                  <dd>{tagSummary.chosen}</dd>
+                </div>
+                <div className="stat">
+                  <dt>{ITEM_STATUS.bought.label}</dt>
+                  <dd>{tagSummary.bought}</dd>
+                </div>
+                <div className="stat">
+                  <dt>Harcanan</dt>
+                  <dd>{formatPrice(tagSummary.spent) || '₺0'}</dd>
+                </div>
+                <div className="stat">
+                  <dt>Alınacak</dt>
+                  <dd>{formatPrice(tagSummary.planned) || '₺0'}</dd>
+                </div>
+              </dl>
+            )}
 
             <nav ref={tabsRef} className="tabs" aria-label="Duruma göre">
               {FILTERS.map((f) => (

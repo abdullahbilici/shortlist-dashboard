@@ -1980,3 +1980,6 @@ button.section-link { border: 0; background: transparent; padding: 0; cursor: po
   .sort-control .label-short { display: inline; }
   .toolbar-right .sort-control:not(.tag-filter) { flex: none; }
 }
+
+.tag-stats { margin: 24px 0 0; }
+.filter-summary { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; }

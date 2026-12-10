@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react'
 import { api, useData, type Item, type Need, type Room } from '../api'
 import { ErrorBox, Loading, Progress, Thumb, TopBar } from '../components/ui'
 import { InlineText } from '../components/InlineEdit'
+import { formatPrice } from '../format'
 import { NEED_STATUS, ROOM_ICONS, RoomIcon } from '../icons'
 import { Link } from '../router'
 import { SortableItem, SortableList, useOrderedList } from '../components/Sortable'
@@ -57,6 +58,9 @@ export function RoomPage({ id }: { id: string }) {
 
   const roomTags = [...new Set(needs.flatMap((n) => n.tags ?? []))].sort((a, b) => a.localeCompare(b, 'tr'))
   const shownNeeds = needs.filter((n) => matchesTag(n.tags, tagFilter))
+  const shownItems = shownNeeds.flatMap((n) => itemsByNeed.get(n.id) ?? [])
+  const priceOf = (status: string) =>
+    shownItems.filter((i) => i.status === status).reduce((s, i) => s + (i.price ?? 0), 0)
 
   const needRow = (n: Need) => {
     const items = itemsByNeed.get(n.id) ?? []
@@ -183,7 +187,13 @@ export function RoomPage({ id }: { id: string }) {
             {roomTags.length > 0 && (
               <div className="collection-toolbar list-toolbar">
                 <TagFilter value={tagFilter} options={roomTags} onChange={setTagFilter} />
-                {tagFilter && <span className="fineprint">{shownNeeds.length} ihtiyaç</span>}
+                {tagFilter && (
+                  <span className="fineprint tnum filter-summary">
+                    <span>{shownNeeds.length} ihtiyaç</span>
+                    <span>Harcanan {formatPrice(priceOf('bought')) || '₺0'}</span>
+                    <span>Alınacak {formatPrice(priceOf('chosen')) || '₺0'}</span>
+                  </span>
+                )}
               </div>
             )}
 
