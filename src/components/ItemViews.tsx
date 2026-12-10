@@ -41,6 +41,15 @@ export const SORT_LABEL: Record<SortKey, string> = {
   room: 'Odaya göre',
 }
 
+/** Shorter labels for the sort button on narrow screens. */
+const SORT_SHORT: Record<SortKey, string> = {
+  manual: 'Bizim sıra',
+  newest: 'En yeni',
+  price_asc: 'Fiyat artan',
+  price_desc: 'Fiyat azalan',
+  room: 'Odaya göre',
+}
+
 export function sortItems<T extends Item>(items: T[], key: SortKey): T[] {
   const list = [...items]
   // items without a price always go last, whatever the direction
@@ -85,7 +94,8 @@ export function SortControl({
         onClick={() => setAnchor(anchor ? null : ref.current!.getBoundingClientRect())}
       >
         <ArrowUpDown size={15} />
-        <span>{SORT_LABEL[value]}</span>
+        <span className="label-long">{SORT_LABEL[value]}</span>
+        <span className="label-short">{SORT_SHORT[value]}</span>
         <ChevronDown size={14} className="sort-chevron" />
       </button>
       {anchor && (

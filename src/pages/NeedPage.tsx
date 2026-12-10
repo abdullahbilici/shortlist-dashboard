@@ -3,6 +3,7 @@ import { ImagePlus, Plus } from 'lucide-react'
 import { api, getName, useData, type Item, type Need, type Room } from '../api'
 import { ErrorBox, Loading, Sheet, TopBar } from '../components/ui'
 import { InlineText } from '../components/InlineEdit'
+import { TagEditor } from '../components/Tags'
 import { useOrderedList } from '../components/Sortable'
 import { useContextMenu } from '../components/ContextMenu'
 import { draftFrom, draftToBody, ItemForm } from '../components/ItemForm'
@@ -88,6 +89,13 @@ export function NeedPage({ id }: { id: string }) {
               placeholder="Not ekle: ölçüler, bütçe, renk tercihi"
               maxLength={5000}
               onSave={(notes) => update({ notes })}
+            />
+            <TagEditor
+              tags={data.need.tags ?? []}
+              onChange={async (names) => {
+                await api(`/needs/${id}/tags`, { method: 'PUT', body: { names } })
+                await reload()
+              }}
             />
             <div className="segmented" role="radiogroup" aria-label="Durum">
               {NEED_STATUS_ORDER.map((s) => {

@@ -14,6 +14,7 @@ import {
 } from '../components/ItemViews'
 import { formatPrice } from '../format'
 import { ITEM_STATUS, RoomIcon } from '../icons'
+import { matchesTag, TagFilter } from '../components/Tags'
 import { Link } from '../router'
 
 type Filter = 'all' | ItemStatus
@@ -40,6 +41,7 @@ const norm = (s: string) => s.toLocaleLowerCase('tr-TR')
 export function ProductsPage() {
   const { data, error, reload } = useData<{ items: ItemWithContext[] }>('/items')
   const [filter, setFilterState] = useState<Filter>(readFilter)
+  const [tag, setTagState] = useState(() => new URLSearchParams(location.search).get('etiket') ?? '')
   const [query, setQuery] = useState('')
   const [view, setView] = usePref('hd_view_products', 'list', VIEW_MODES)
   const [sort, setSort] = usePref<SortKey>('hd_sort_products', 'newest', PRODUCT_SORTS)
@@ -57,12 +59,32 @@ export function ProductsPage() {
     }
   }, [filter, data])
 
-  function setFilter(f: Filter) {
-    setFilterState(f)
-    history.replaceState(history.state, '', f === 'all' ? '/urunler' : `/urunler?durum=${f}`)
+  /** Keeps ?durum= and ?etiket= in the address so the view can be linked and survives "back". */
+  function writeUrl(f: Filter, t: string) {
+    const params = new URLSearchParams()
+    if (f !== 'all') params.set('durum', f)
+    if (t) params.set('etiket', t)
+    const qs = params.toString()
+    history.replaceState(history.state, '', qs ? `/urunler?${qs}` : '/urunler')
   }
 
-  const all = data?.items ?? []
+  function setFilter(f: Filter) {
+    setFilterState(f)
+    writeUrl(f, tag)
+  }
+
+  function setTag(t: string) {
+    setTagState(t)
+    writeUrl(filter, t)
+  }
+
+  const everything = data?.items ?? []
+  const tagOptions = useMemo(
+    () => [...new Set(everything.flatMap((it) => it.tags ?? []))].sort((a, b) => a.localeCompare(b, 'tr')),
+    [everything],
+  )
+  // the tag filter narrows everything below it, including the status tab counts
+  const all = useMemo(() => everything.filter((it) => matchesTag(it.tags, tag)), [everything, tag])
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: all.length }
     for (const it of all) c[it.status] = (c[it.status] ?? 0) + 1
@@ -74,7 +96,8 @@ export function ProductsPage() {
     const filtered = all.filter(
       (it) =>
         (filter === 'all' || it.status === filter) &&
-        (!q || [it.title, it.store, it.need_title, it.room_name].some((f) => norm(f ?? '').includes(q))),
+        (!q ||
+          [it.title, it.store, it.need_title, it.room_name, ...(it.tags ?? [])].some((f) => norm(f ?? '').includes(q))),
     )
     return sortItems(filtered, sort)
   }, [all, filter, query, sort])
@@ -86,7 +109,8 @@ export function ProductsPage() {
     if (sort !== 'room') return null
     const out: { id: string; name: string; icon: string; items: ItemWithContext[] }[] = []
     for (const it of visible) {
-      if (out[out.length - 1]?.id !== it.room_id) out.push({ id: it.room_id, name: it.room_name, icon: it.room_icon, items: [] })
+      if (out[out.length - 1]?.id !== it.room_id)
+        out.push({ id: it.room_id, name: it.room_name, icon: it.room_icon, items: [] })
       out[out.length - 1].items.push(it)
     }
     return out
@@ -142,12 +166,18 @@ export function ProductsPage() {
                   aria-label="Ara"
                 />
                 {query && (
-                  <button type="button" className="search-clear" onClick={() => setQuery('')} aria-label="Aramayı temizle">
+                  <button
+                    type="button"
+                    className="search-clear"
+                    onClick={() => setQuery('')}
+                    aria-label="Aramayı temizle"
+                  >
                     <X size={14} strokeWidth={2.5} />
                   </button>
                 )}
               </label>
               <div className="toolbar-right">
+                <TagFilter value={tag} options={tagOptions} onChange={setTag} />
                 <SortControl value={sort} options={PRODUCT_SORTS} onChange={setSort} />
                 <ViewToggle value={view} onChange={setView} />
               </div>

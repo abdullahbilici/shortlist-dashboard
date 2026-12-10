@@ -10,6 +10,7 @@ import { Link, navigate } from '../router'
 import { SortableItem, SortableList, useOrderedList } from '../components/Sortable'
 import { useContextMenu } from '../components/ContextMenu'
 import { ActivityBell } from '../components/ActivityPanel'
+import { TagSummary } from '../components/TagSummary'
 
 export function RoomEditor({ room, onClose, onSaved }: { room?: Room; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(room?.name ?? '')
@@ -170,6 +171,7 @@ export function Dashboard() {
                 </button>
               </div>
             </SortableList>
+            <TagSummary />
           </>
         )}
       </main>

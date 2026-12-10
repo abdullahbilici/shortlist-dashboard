@@ -7,12 +7,14 @@ import { NEED_STATUS, ROOM_ICONS, RoomIcon } from '../icons'
 import { Link } from '../router'
 import { SortableItem, SortableList, useOrderedList } from '../components/Sortable'
 import { useContextMenu } from '../components/ContextMenu'
+import { matchesTag, TagChips, TagFilter } from '../components/Tags'
 
 type RoomItem = Pick<Item, 'id' | 'need_id' | 'title' | 'image_url' | 'status' | 'price'>
 
 export function RoomPage({ id }: { id: string }) {
   const { data, error, reload } = useData<{ room: Room; needs: Need[]; items: RoomItem[] }>(`/rooms/${id}`)
   const [pickingIcon, setPickingIcon] = useState(false)
+  const [tagFilter, setTagFilter] = useState('')
   const menu = useContextMenu()
   const [title, setTitle] = useState('')
   const [busy, setBusy] = useState(false)
@@ -52,6 +54,52 @@ export function RoomPage({ id }: { id: string }) {
     itemsByNeed.set(it.need_id, list)
   }
   const done = data?.needs.filter((n) => n.status === 'done').length ?? 0
+
+  const roomTags = [...new Set(needs.flatMap((n) => n.tags ?? []))].sort((a, b) => a.localeCompare(b, 'tr'))
+  const shownNeeds = needs.filter((n) => matchesTag(n.tags, tagFilter))
+
+  const needRow = (n: Need) => {
+    const items = itemsByNeed.get(n.id) ?? []
+    const pick = items.find((i) => i.status === 'bought' || i.status === 'chosen')
+    const st = NEED_STATUS[n.status]
+    const StatusIcon = st.icon
+    const meta = pick ? pick.title : items.length ? `${items.length} aday` : n.status !== 'open' ? st.label : ''
+    return (
+      <Link
+        to={`/n/${n.id}`}
+        className={`list-row need-${n.status}`}
+        {...menu.trigger({
+          title: n.title,
+          href: `/n/${n.id}`,
+          deleteLabel: 'İhtiyacı sil',
+          onDelete: async () => {
+            await api(`/needs/${n.id}`, { method: 'DELETE' })
+            await reload()
+          },
+        })}
+      >
+        <span className={`status-icon need-${n.status}`} title={st.label}>
+          <StatusIcon size={18} strokeWidth={2} />
+        </span>
+        <span className="list-main">
+          <span className="list-title">{n.title}</span>
+          {(meta || !!n.tags?.length) && (
+            <span className="list-meta">
+              {meta && <span className="list-meta-text">{meta}</span>}
+              <TagChips tags={n.tags ?? []} />
+            </span>
+          )}
+        </span>
+        {items.length > 0 && (
+          <span className="thumb-stack">
+            {items.slice(0, 3).map((i) => (
+              <Thumb key={i.id} src={i.image_url} alt="" className="thumb-xs" />
+            ))}
+          </span>
+        )}
+      </Link>
+    )
+  }
 
   return (
     <>
@@ -132,52 +180,31 @@ export function RoomPage({ id }: { id: string }) {
               )}
             </form>
 
-            <SortableList items={needs} layout="list" onReorder={reorder}>
+            {roomTags.length > 0 && (
+              <div className="collection-toolbar list-toolbar">
+                <TagFilter value={tagFilter} options={roomTags} onChange={setTagFilter} />
+                {tagFilter && <span className="fineprint">{shownNeeds.length} ihtiyaç</span>}
+              </div>
+            )}
+
+            {tagFilter ? (
+              // filtered view: plain list, since reordering a subset would scramble the full order
               <ul className="list">
-                {needs.map((n) => {
-                  const items = itemsByNeed.get(n.id) ?? []
-                  const pick = items.find((i) => i.status === 'bought' || i.status === 'chosen')
-                  const st = NEED_STATUS[n.status]
-                  const StatusIcon = st.icon
-                  return (
-                    <SortableItem key={n.id} id={n.id} as="li">
-                      <Link
-                        to={`/n/${n.id}`}
-                        className={`list-row need-${n.status}`}
-                        {...menu.trigger({
-                          title: n.title,
-                          href: `/n/${n.id}`,
-                          deleteLabel: 'İhtiyacı sil',
-                          onDelete: async () => {
-                            await api(`/needs/${n.id}`, { method: 'DELETE' })
-                            await reload()
-                          },
-                        })}
-                      >
-                        <span className={`status-icon need-${n.status}`} title={st.label}>
-                          <StatusIcon size={18} strokeWidth={2} />
-                        </span>
-                        <span className="list-main">
-                          <span className="list-title">{n.title}</span>
-                          {(pick || items.length > 0 || n.status !== 'open') && (
-                            <span className="list-meta">
-                              {pick ? pick.title : items.length ? `${items.length} aday` : st.label}
-                            </span>
-                          )}
-                        </span>
-                        {items.length > 0 && (
-                          <span className="thumb-stack">
-                            {items.slice(0, 3).map((i) => (
-                              <Thumb key={i.id} src={i.image_url} alt="" className="thumb-xs" />
-                            ))}
-                          </span>
-                        )}
-                        </Link>
-                    </SortableItem>
-                  )
-                })}
+                {shownNeeds.map((n) => (
+                  <li key={n.id}>{needRow(n)}</li>
+                ))}
               </ul>
-            </SortableList>
+            ) : (
+              <SortableList items={needs} layout="list" onReorder={reorder}>
+                <ul className="list">
+                  {needs.map((n) => (
+                    <SortableItem key={n.id} id={n.id} as="li">
+                      {needRow(n)}
+                    </SortableItem>
+                  ))}
+                </ul>
+              </SortableList>
+            )}
           </>
         )}
       </main>

@@ -1813,3 +1813,170 @@ html.standalone .back-btn { display: grid; margin-left: -10px; margin-right: 2px
 button.photo-picker { padding: 0; border: 0; background: transparent; color: inherit; }
 button.composer-photo { border: 0; background: transparent; }
 button.composer-photo:disabled { opacity: 0.5; }
+
+/* ---------- tags ---------- */
+
+.tag-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 99px;
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.list-meta { display: flex; align-items: center; gap: 8px; }
+.list-meta-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-meta .tag-chips { flex-wrap: nowrap; overflow: hidden; }
+
+.tag-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.tag-editor .tag-chip { height: 28px; padding: 0 4px 0 10px; font-size: var(--fs-sm); }
+
+.tag-chip.editable button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3);
+}
+
+.tag-chip.editable button:hover { background: var(--line); color: var(--text); }
+
+.tag-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 99px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  font-weight: 550;
+}
+
+.tag-add:hover { color: var(--text); box-shadow: inset 0 0 0 1px var(--text-3); }
+
+.tag-input-wrap { position: relative; }
+
+.tag-input-wrap input {
+  width: 180px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 99px;
+  font-size: 15px;
+}
+
+.tag-suggestions {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  display: grid;
+  min-width: 220px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--overlay-shadow);
+}
+
+.tag-suggestions button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  text-align: left;
+  color: var(--text);
+}
+
+.tag-suggestions button svg { color: var(--text-3); }
+.tag-suggestions button.active,
+.tag-suggestions button:hover { background: var(--fill); }
+
+.sort-control.filtered { color: var(--accent); }
+
+.list-toolbar { margin: 12px 0 4px; justify-content: flex-start; gap: 16px; }
+
+/* dashboard tag summary */
+.tag-row .list-main { gap: 4px; }
+.tag-row .progress { max-width: 220px; margin-top: 4px; }
+
+.tag-money {
+  display: flex;
+  gap: 24px;
+  flex-shrink: 0;
+  text-align: right;
+  font-size: var(--fs-base);
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+}
+
+.tag-money > span { display: grid; gap: 1px; }
+.tag-money small { font-size: var(--fs-xs); font-weight: 500; color: var(--text-3); letter-spacing: 0; }
+
+@media (max-width: 559px) {
+  .tag-money { flex-direction: column; gap: 6px; }
+  .tag-money > span { grid-template-columns: auto auto; gap: 8px; align-items: baseline; justify-content: end; }
+}
+
+.tag-manage { list-style: none; margin: 0; padding: 0; }
+
+.tag-manage li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tag-manage .tag-manage-name { flex: 1; min-width: 0; font-weight: 550; }
+.tag-manage li .icon-btn.tiny,
+.tag-manage li .confirm-chip { opacity: 1; margin-left: 0; }
+.sheet-intro { margin-bottom: 12px; }
+
+@media (max-width: 559px) {
+  .products-toolbar .toolbar-right { flex-wrap: wrap; row-gap: 4px; }
+}
+
+button.section-link { border: 0; background: transparent; padding: 0; cursor: pointer; }
+
+/* phones: tag filter, sort and view toggle share one line; the filter labels shrink first */
+@media (max-width: 559px) {
+  .products-toolbar .toolbar-right { flex-wrap: nowrap; gap: 8px; }
+  .toolbar-right .sort-control { flex: 0 1 auto; min-width: 0; }
+  .toolbar-right .view-toggle { margin-left: auto; }
+}
+
+.sort-control .label-short { display: none; }
+
+@media (max-width: 559px) {
+  .sort-control .label-long { display: none; }
+  .sort-control .label-short { display: inline; }
+  .toolbar-right .sort-control:not(.tag-filter) { flex: none; }
+}

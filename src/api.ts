@@ -30,6 +30,16 @@ export type Need = {
   created_at: number
   updated_at: number
   item_count?: number
+  tags?: string[]
+}
+
+export type Tag = {
+  id: string
+  name: string
+  need_count: number
+  done_count: number
+  spent_total: number
+  planned_total: number
 }
 
 export type Item = {
@@ -58,6 +68,7 @@ export type ItemWithContext = Item & {
   room_name: string
   room_icon: string
   room_sort: number
+  tags: string[]
 }
 
 export type Post = {
