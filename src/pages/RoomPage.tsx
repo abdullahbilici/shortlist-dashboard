@@ -160,6 +160,20 @@ export function RoomPage({ id }: { id: string }) {
               </div>
             )}
             <Progress value={done} total={data.needs.length} />
+            <dl className="stats room-stats">
+              <div className="stat">
+                <dt>Oda maliyeti</dt>
+                <dd className="tnum">{formatPrice(priceOf('bought') + priceOf('chosen')) || '₺0'}</dd>
+              </div>
+              <div className="stat">
+                <dt>Harcanan</dt>
+                <dd className="tnum">{formatPrice(priceOf('bought')) || '₺0'}</dd>
+              </div>
+              <div className="stat">
+                <dt>Alınacak</dt>
+                <dd className="tnum">{formatPrice(priceOf('chosen')) || '₺0'}</dd>
+              </div>
+            </dl>
             <InlineText
               multiline
               className="notes"
@@ -191,8 +205,6 @@ export function RoomPage({ id }: { id: string }) {
                 {tagFilter && (
                   <span className="fineprint tnum filter-summary">
                     <span>{shownNeeds.length} ihtiyaç</span>
-                    <span>Harcanan {formatPrice(priceOf('bought')) || '₺0'}</span>
-                    <span>Alınacak {formatPrice(priceOf('chosen')) || '₺0'}</span>
                   </span>
                 )}
               </div>

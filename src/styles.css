@@ -2152,3 +2152,6 @@ html.kb-open .composer-wrap { padding-bottom: 8px; }
 .login { justify-content: flex-start; }
 .login-card { margin-block: auto; flex-shrink: 0; }
 html.kb-open .login { padding-top: calc(env(safe-area-inset-top) + 12px); padding-bottom: 12px; }
+
+/* room page: cost of the room (bought + still to buy) right under the progress bar */
+.stats.room-stats { margin-top: 24px; }
