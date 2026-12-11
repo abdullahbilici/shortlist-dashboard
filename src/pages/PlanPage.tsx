@@ -8,7 +8,6 @@ import { PlanEditor } from '../components/Plans'
 import { formatPrice, lineTotal } from '../format'
 import { RoomIcon } from '../icons'
 import { Link } from '../router'
-import { TagChips } from '../components/Tags'
 
 type Group = { id: string; name: string; icon: string; items: ItemWithContext[]; total: number }
 
@@ -20,7 +19,6 @@ type MissingNeed = {
   room_name: string
   room_icon: string
   item_count: number
-  tags: string[]
 }
 
 /** Stored in the same set as the closed rooms, but means the opposite: this section starts closed. */
@@ -58,7 +56,6 @@ function MissingNeeds({ needs, open, onToggle }: { needs: MissingNeed[]; open: b
                         <span className="list-title">{n.title}</span>
                         <span className="list-meta">
                           <span className="list-meta-text">{n.item_count ? `${n.item_count} aday` : 'Aday yok'}</span>
-                          <TagChips tags={n.tags} />
                         </span>
                       </span>
                     </Link>

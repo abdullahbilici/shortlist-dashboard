@@ -21,8 +21,6 @@ type ItemRow = {
   created_at: number
 } & Row
 type PostRow = { id: string; item_id: string; created_at: number } & Row
-type TagRow = { id: string; name: string; sort: number } & Row
-type NeedTagRow = { need_id: string; tag_id: string }
 type PlanRow = { id: string; name: string; sort: number; created_at: number } & Row
 type PlanItemRow = { plan_id: string; item_id: string }
 type ItemNeedRow = { item_id: string; need_id: string; sort?: number }
@@ -33,8 +31,6 @@ export type Snapshot = {
   needs: NeedRow[]
   items: ItemRow[]
   posts: PostRow[]
-  tags: TagRow[]
-  need_tags: NeedTagRow[]
   activity: Row[]
   /** Missing in copies saved before plans existed. */
   plans?: PlanRow[]
@@ -65,7 +61,6 @@ function withPlans(s: Snapshot): Pick<Snapshot, 'items' | 'needs'> {
   return { items, needs }
 }
 
-const byName = (a: string, b: string) => a.localeCompare(b, 'tr', { sensitivity: 'base' })
 const total = (items: ItemRow[], status: string) =>
   items.filter((i) => i.status === status).reduce((s, i) => s + (i.price ?? 0) * (i.quantity ?? 1), 0)
 const itemRank = (status: string) => ({ bought: 0, chosen: 1, favorite: 2, candidate: 3 } as Record<string, number>)[status] ?? 4
@@ -97,14 +92,6 @@ export function seedCache(raw: Snapshot) {
   }
   const needIdsOf = groupBy(memberships, (m) => m.item_id)
   const postsByItem = groupBy(s.posts, (p) => p.item_id)
-  const tagById = new Map(s.tags.map((t) => [t.id, t]))
-  const tagOrder = (a: TagRow, b: TagRow) => a.sort - b.sort || byName(a.name, b.name)
-
-  const tagsOfNeed = new Map<string, string[]>()
-  for (const [needId, links] of groupBy(s.need_tags, (l) => l.need_id)) {
-    const tags = links.map((l) => tagById.get(l.tag_id)).filter((t): t is TagRow => !!t).sort(tagOrder)
-    tagsOfNeed.set(needId, tags.map((t) => t.name))
-  }
   /** The needs a candidate is in other than `except` (by default the one it is listed under). */
   const otherNeeds = (itemId: string, except?: string) => {
     const own = except ?? itemById.get(itemId)?.need_id
@@ -147,7 +134,6 @@ export function seedCache(raw: Snapshot) {
       needs: needs.map((n) => ({
         ...n,
         item_count: (itemsByNeed.get(n.id) ?? []).filter((i) => i.status !== 'rejected').length,
-        tags: tagsOfNeed.get(n.id) ?? [],
       })),
       items: [...live]
         .sort((a, b) => itemRank(a.status) - itemRank(b.status) || a.created_at - b.created_at)
@@ -221,7 +207,6 @@ export function seedCache(raw: Snapshot) {
         room_created_at: room.created_at,
         post_count: (postsByItem.get(i.id) ?? []).length,
         covers: otherNeeds(i.id).map((n) => n.title),
-        tags: tagsOfNeed.get(i.need_id) ?? [],
       },
     ]
   })
@@ -239,7 +224,7 @@ export function seedCache(raw: Snapshot) {
     const room = roomById.get(need.room_id)
     if (!room) continue
     setCached(`/needs/${need.id}`, {
-      need: { ...need, tags: tagsOfNeed.get(need.id) ?? [] },
+      need,
       room: { id: room.id, name: room.name, icon: room.icon },
       items: needItems(need.id).map((i) => ({
         ...i,
@@ -286,7 +271,6 @@ export function seedCache(raw: Snapshot) {
             room_name: room.name,
             room_icon: room.icon,
             item_count: (itemsByNeed.get(n.id) ?? []).filter((i) => i.status !== 'rejected').length,
-            tags: tagsOfNeed.get(n.id) ?? [],
           }
         })
       const plan = {
@@ -306,32 +290,6 @@ export function seedCache(raw: Snapshot) {
     })
     setCached('/plans', { plans })
   }
-
-  // tag summary: /tags
-  const used = groupBy(s.need_tags, (l) => l.tag_id)
-  setCached('/tags', {
-    tags: [...s.tags]
-      .filter((t) => used.has(t.id))
-      .sort(tagOrder)
-      .map((t) => {
-        const needs = (used.get(t.id) ?? []).map((l) => needById.get(l.need_id)).filter((n): n is NeedRow => !!n)
-        const items = needs.flatMap((n) => itemsByNeed.get(n.id) ?? [])
-        return {
-          id: t.id,
-          name: t.name,
-          need_count: needs.length,
-          done_count: needs.filter((n) => n.status === 'done').length,
-          spent_total: total(items, 'bought'),
-          planned_total: total(items, 'chosen'),
-        }
-      }),
-    all: {
-      need_count: s.needs.length,
-      done_count: s.needs.filter((n) => n.status === 'done').length,
-      spent_total: total(s.items, 'bought'),
-      planned_total: total(s.items, 'chosen'),
-    },
-  })
 
   // recent updates
   setCached('/activity?limit=100', { activity: s.activity })

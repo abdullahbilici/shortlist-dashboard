@@ -153,14 +153,6 @@ you like and rebuild:
 The screenshots use `VITE_APP_NAME=Ofis`, `VITE_APP_ICON=laptop`.
 The installed app's icon itself is `public/icon.svg` (plus the PNG versions next to it).
 
-**Default tag for new needs.** Set the Worker variable `DEFAULT_NEED_TAG` (for example `"must-have"`) and
-every need added from then on starts with that tag; it can be removed like any other tag. Add it to
-`wrangler.jsonc` and deploy, or to `.dev.vars` for local use:
-
-```jsonc
-"vars": { "DEFAULT_NEED_TAG": "must-have" }
-```
-
 **Starter list.** `migrations/0003_starter_list.sql` is empty by default. Add your groups and needs there
 (the file shows the format) before the first `db:migrate` and every fresh install starts with them.
 Afterwards, groups and needs are managed in the app.

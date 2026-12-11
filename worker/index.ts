@@ -5,8 +5,6 @@ import { fetchPreview, firstUrl, parsePrice } from './preview'
 type Env = {
   DB: D1Database
   APP_PASSWORD: string
-  /** Optional tag every new need starts with (e.g. "zorunlu"). Set as a Worker variable. */
-  DEFAULT_NEED_TAG?: string
 }
 type Ctx = { Bindings: Env }
 
@@ -92,14 +90,12 @@ app.get('/version', async (c) => c.json({ version: await currentVersion(c) }))
  */
 app.get('/snapshot', async (c) => {
   const db = c.env.DB
-  const [version, rooms, needs, items, posts, tags, needTags, activity, plans, planItemRows, itemNeeds] = await db.batch([
+  const [version, rooms, needs, items, posts, activity, plans, planItemRows, itemNeeds] = await db.batch([
     db.prepare("SELECT value FROM meta WHERE key = 'version'"),
     db.prepare('SELECT * FROM rooms'),
     db.prepare('SELECT * FROM needs'),
     db.prepare('SELECT * FROM items'),
     db.prepare('SELECT * FROM posts'),
-    db.prepare('SELECT * FROM tags'),
-    db.prepare('SELECT * FROM need_tags'),
     db.prepare('SELECT * FROM activity ORDER BY created_at DESC LIMIT 100'),
     db.prepare('SELECT * FROM plans ORDER BY sort, created_at'),
     db.prepare('SELECT * FROM plan_items'),
@@ -111,8 +107,6 @@ app.get('/snapshot', async (c) => {
     needs: needs.results,
     items: items.results,
     posts: posts.results,
-    tags: tags.results,
-    need_tags: needTags.results,
     activity: activity.results,
     plans: plans.results,
     plan_items: planItemRows.results,
@@ -458,12 +452,7 @@ app.get('/plans/:id', async (c) => {
   )
     .bind(id)
     .all<{ id: string }>()
-  const tags = await tagsByNeed(c, [...new Set([...results.map((i) => i.need_id), ...missing.results.map((n) => n.id)])])
-  return c.json({
-    plan,
-    items: results.map((i) => ({ ...withCovers(i), tags: tags.get(i.need_id) ?? [] })),
-    missing: missing.results.map((n) => ({ ...n, tags: tags.get(n.id) ?? [] })),
-  })
+  return c.json({ plan, items: results.map(withCovers), missing: missing.results })
 })
 
 /** A new plan, empty or as a copy of another one (`copy_from`). */
@@ -540,132 +529,6 @@ app.get('/activity', async (c) => {
   return c.json({ activity: results })
 })
 
-// ---------- tags ----------
-
-/** Tag names per need, for the given needs (or all needs when `needIds` is omitted). */
-async function tagsByNeed(c: Context<Ctx>, needIds?: string[]): Promise<Map<string, string[]>> {
-  const map = new Map<string, string[]>()
-  if (needIds && needIds.length === 0) return map
-  const where = needIds ? `WHERE nt.need_id IN (${needIds.map(() => '?').join(', ')})` : ''
-  const { results } = await c.env.DB.prepare(
-    `SELECT nt.need_id, t.name FROM need_tags nt JOIN tags t ON t.id = nt.tag_id ${where} ORDER BY t.sort, t.name COLLATE NOCASE`,
-  )
-    .bind(...(needIds ?? []))
-    .all<{ need_id: string; name: string }>()
-  for (const r of results) map.set(r.need_id, [...(map.get(r.need_id) ?? []), r.name])
-  return map
-}
-
-/** Tags that no need uses any more are removed, so suggestions stay relevant. */
-async function pruneTags(c: Context<Ctx>) {
-  await c.env.DB.prepare('DELETE FROM tags WHERE NOT EXISTS (SELECT 1 FROM need_tags WHERE tag_id = tags.id)').run()
-}
-
-function cleanTag(v: unknown): string | null {
-  if (typeof v !== 'string') return null
-  const name = v.replace(/\s+/g, ' ').trim().slice(0, 40)
-  return name || null
-}
-
-/** All tags with per-tag progress and money: done/total needs, spent (bought) and planned (chosen). */
-app.get('/tags', async (c) => {
-  const items = PLAN_ITEMS
-  const needs = PLAN_NEEDS
-  const { results } = await c.env.DB.prepare(
-    `SELECT t.id, t.name,
-       COUNT(n.id) AS need_count,
-       SUM(CASE WHEN n.status = 'done' THEN 1 ELSE 0 END) AS done_count,
-       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM ${items} i JOIN need_tags x ON x.need_id = i.need_id
-          WHERE x.tag_id = t.id AND i.status = 'bought') AS spent_total,
-       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM ${items} i JOIN need_tags x ON x.need_id = i.need_id
-          WHERE x.tag_id = t.id AND i.status = 'chosen') AS planned_total
-     FROM tags t
-     JOIN need_tags nt ON nt.tag_id = t.id
-     JOIN ${needs} n ON n.id = nt.need_id
-     GROUP BY t.id
-     ORDER BY t.sort, t.name COLLATE NOCASE`,
-  ).all()
-  // the same numbers across every need, shown as a fixed "all" row next to the tags
-  const all = await c.env.DB.prepare(
-    `SELECT
-       (SELECT COUNT(*) FROM needs) AS need_count,
-       (SELECT COUNT(*) FROM needs WHERE status = 'done') AS done_count,
-       (SELECT COALESCE(SUM(price * quantity), 0) FROM ${items} x WHERE status = 'bought') AS spent_total,
-       (SELECT COALESCE(SUM(price * quantity), 0) FROM ${items} x WHERE status = 'chosen') AS planned_total`,
-  ).first()
-  return c.json({ tags: results, all })
-})
-
-/** Replaces a need's tags with `names` (created on the fly; case-insensitive match to existing tags). */
-app.put('/needs/:id/tags', async (c) => {
-  const needId = c.req.param('id')
-  const b = await body(c)
-  if (!Array.isArray(b.names)) return c.json({ error: 'Geçersiz etiketler' }, 400)
-  // de-duplicate case-insensitively, keeping the first spelling
-  const seen = new Set<string>()
-  const names = b.names
-    .map(cleanTag)
-    .filter((n): n is string => !!n && !seen.has(n.toLocaleLowerCase('tr-TR')) && !!seen.add(n.toLocaleLowerCase('tr-TR')))
-    .slice(0, 20)
-  const need = await c.env.DB.prepare('SELECT title FROM needs WHERE id = ?').bind(needId).first<{ title: string }>()
-  if (!need) return c.json({ error: 'İhtiyaç bulunamadı' }, 404)
-  const db = c.env.DB
-  const t = now()
-  await db.batch([
-    ...names.map((n) =>
-      db
-        .prepare(
-          'INSERT OR IGNORE INTO tags (id, name, created_at, sort) VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort), -1) + 1 FROM tags))',
-        )
-        .bind(newId(), n, t),
-    ),
-    db.prepare('DELETE FROM need_tags WHERE need_id = ?').bind(needId),
-    ...names.map((n) =>
-      db.prepare('INSERT OR IGNORE INTO need_tags (need_id, tag_id) SELECT ?, id FROM tags WHERE name = ?').bind(needId, n),
-    ),
-  ])
-  await pruneTags(c)
-  const tags = (await tagsByNeed(c, [needId])).get(needId) ?? []
-  return c.json({ tags })
-})
-
-app.put('/tags/order', async (c) => {
-  const ids = await orderedIds(c)
-  if (!ids) return c.json({ error: 'Geçersiz sıra' }, 400)
-  if (ids.length) {
-    await c.env.DB.batch(ids.map((id, i) => c.env.DB.prepare('UPDATE tags SET sort = ? WHERE id = ?').bind(i, id)))
-  }
-  return c.json({ ok: true })
-})
-
-app.patch('/tags/:id', async (c) => {
-  const b = await body(c)
-  const name = cleanTag(b.name)
-  if (!name) return c.json({ error: 'Etiket adı gerekli' }, 400)
-  const id = c.req.param('id')
-  const clash = await c.env.DB.prepare('SELECT id FROM tags WHERE name = ? AND id != ?').bind(name, id).first<{ id: string }>()
-  if (clash) {
-    // renaming onto an existing tag merges the two
-    await c.env.DB.batch([
-      c.env.DB.prepare('INSERT OR IGNORE INTO need_tags (need_id, tag_id) SELECT need_id, ? FROM need_tags WHERE tag_id = ?').bind(clash.id, id),
-      c.env.DB.prepare('DELETE FROM need_tags WHERE tag_id = ?').bind(id),
-      c.env.DB.prepare('DELETE FROM tags WHERE id = ?').bind(id),
-    ])
-    return c.json({ ok: true, merged: true })
-  }
-  await c.env.DB.prepare('UPDATE tags SET name = ? WHERE id = ?').bind(name, id).run()
-  return c.json({ ok: true })
-})
-
-app.delete('/tags/:id', async (c) => {
-  const id = c.req.param('id')
-  await c.env.DB.batch([
-    c.env.DB.prepare('DELETE FROM need_tags WHERE tag_id = ?').bind(id),
-    c.env.DB.prepare('DELETE FROM tags WHERE id = ?').bind(id),
-  ])
-  return c.json({ ok: true })
-})
-
 // ---------- rooms ----------
 
 app.get('/rooms', async (c) => {
@@ -726,9 +589,7 @@ app.get('/rooms/:id', async (c) => {
        ORDER BY CASE i.status WHEN 'bought' THEN 0 WHEN 'chosen' THEN 1 WHEN 'favorite' THEN 2 ELSE 3 END, i.created_at`,
     ).bind(id),
   ])
-  const tags = await tagsByNeed(c, (needs.results as { id: string }[]).map((n) => n.id))
-  const withTags = (needs.results as { id: string }[]).map((n) => ({ ...n, tags: tags.get(n.id) ?? [] }))
-  return c.json({ room, needs: withTags, items: items.results })
+  return c.json({ room, needs: needs.results, items: items.results })
 })
 
 /** Reads `{ ids: string[] }` from the body; returns null when it is not a list of ids. */
@@ -817,11 +678,9 @@ app.delete('/rooms/:id', async (c) => {
          OR item_id IN (SELECT i.id FROM items i JOIN needs n ON n.id = i.need_id WHERE n.room_id = ?1)`,
     ).bind(id),
     db.prepare('DELETE FROM items WHERE need_id IN (SELECT id FROM needs WHERE room_id = ?)').bind(id),
-    db.prepare('DELETE FROM need_tags WHERE need_id IN (SELECT id FROM needs WHERE room_id = ?)').bind(id),
     db.prepare('DELETE FROM needs WHERE room_id = ?').bind(id),
     db.prepare('DELETE FROM rooms WHERE id = ?').bind(id),
   ])
-  await pruneTags(c)
   await prunePhotos(c, photos)
   await unlink(c, [`/r/${id}`])
   await log(c, { action: 'deleted', subject: room.name, context: 'room' })
@@ -856,20 +715,8 @@ app.post('/rooms/:id/needs', async (c) => {
   )
     .bind(need.id, need.room_id, need.title, need.notes, need.status, need.sort, need.created_at, need.updated_at)
     .run()
-  const defaultTag = cleanTag(c.env.DEFAULT_NEED_TAG)
-  if (defaultTag) {
-    await c.env.DB.batch([
-      c.env.DB.prepare(
-        'INSERT OR IGNORE INTO tags (id, name, created_at, sort) VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort), -1) + 1 FROM tags))',
-      ).bind(newId(), defaultTag, t),
-      c.env.DB.prepare('INSERT OR IGNORE INTO need_tags (need_id, tag_id) SELECT ?, id FROM tags WHERE name = ?').bind(
-        need.id,
-        defaultTag,
-      ),
-    ])
-  }
   await log(c, { action: 'need_created', subject: need.title, context: room.name, link: `/n/${need.id}` })
-  return c.json({ need: { ...need, tags: defaultTag ? [defaultTag] : [] } })
+  return c.json({ need })
 })
 
 app.get('/needs/:id', async (c) => {
@@ -890,9 +737,8 @@ app.get('/needs/:id', async (c) => {
        ORDER BY m.sort, i.created_at DESC`,
     ).bind(id),
   ])
-  const tags = (await tagsByNeed(c, [id])).get(id) ?? []
   return c.json({
-    need: { ...need, tags },
+    need,
     room: room.results[0],
     items: (items.results as { covers?: unknown }[]).map(withCovers),
   })
@@ -931,10 +777,8 @@ app.delete('/needs/:id', async (c) => {
     db.prepare('DELETE FROM plan_items WHERE item_id IN (SELECT id FROM items WHERE need_id = ?)').bind(id),
     db.prepare('DELETE FROM item_needs WHERE need_id = ?1 OR item_id IN (SELECT id FROM items WHERE need_id = ?1)').bind(id),
     db.prepare('DELETE FROM items WHERE need_id = ?').bind(id),
-    db.prepare('DELETE FROM need_tags WHERE need_id = ?').bind(id),
     db.prepare('DELETE FROM needs WHERE id = ?').bind(id),
   ])
-  await pruneTags(c)
   await prunePhotos(c, photos)
   await unlink(c, [`/n/${id}`])
   await log(c, { action: 'deleted', subject: need.title, context: 'need' })
@@ -987,9 +831,8 @@ app.get('/items', async (c) => {
   const { results } = await c.env.DB.prepare(
     `${LIST_ITEM_SELECT}
      ORDER BY i.created_at DESC`,
-  ).all<{ need_id: string; covers?: unknown }>()
-  const tags = await tagsByNeed(c)
-  return c.json({ items: results.map((i) => ({ ...withCovers(i), tags: tags.get(i.need_id) ?? [] })) })
+  ).all<{ covers?: unknown }>()
+  return c.json({ items: results.map(withCovers) })
 })
 
 app.get('/items/:id', async (c) => {

@@ -13,7 +13,6 @@ import {
   type SortKey,
 } from '../components/ItemViews'
 import { ITEM_STATUS, RoomIcon } from '../icons'
-import { byTagOrder, matchesTag, TagFilter, useTagNames } from '../components/Tags'
 import { Link } from '../router'
 
 type Filter = 'all' | ItemStatus
@@ -40,7 +39,6 @@ const norm = (s: string) => s.toLocaleLowerCase('tr-TR')
 export function ProductsPage() {
   const { data, error, reload } = useData<{ items: ItemWithContext[] }>('/items')
   const [filter, setFilterState] = useState<Filter>(readFilter)
-  const [tag, setTagState] = useState(() => new URLSearchParams(location.search).get('etiket') ?? '')
   const [query, setQuery] = useState('')
   const [view, setView] = usePref('hd_view_products', 'list', VIEW_MODES)
   const [sort, setSort] = usePref<SortKey>('hd_sort_products', 'newest', PRODUCT_SORTS)
@@ -58,33 +56,14 @@ export function ProductsPage() {
     }
   }, [filter, data])
 
-  /** Keeps ?durum= and ?etiket= in the address so the view can be linked and survives "back". */
-  function writeUrl(f: Filter, t: string) {
-    const params = new URLSearchParams()
-    if (f !== 'all') params.set('durum', f)
-    if (t) params.set('etiket', t)
-    const qs = params.toString()
-    history.replaceState(history.state, '', qs ? `/urunler?${qs}` : '/urunler')
-  }
-
+  /** Keeps ?durum= in the address so the view can be linked and survives "back". */
   function setFilter(f: Filter) {
     setFilterState(f)
-    writeUrl(f, tag)
-  }
-
-  function setTag(t: string) {
-    setTagState(t)
-    writeUrl(filter, t)
+    history.replaceState(history.state, '', f === 'all' ? '/urunler' : `/urunler?durum=${f}`)
   }
 
   const everything = data?.items ?? []
-  const tagOrder = useTagNames()
-  const tagOptions = useMemo(
-    () => byTagOrder([...new Set(everything.flatMap((it) => it.tags ?? []))], tagOrder),
-    [everything, tagOrder],
-  )
-  // the tag filter narrows everything below it, including the status tab counts
-  const all = useMemo(() => everything.filter((it) => matchesTag(it.tags, tag)), [everything, tag])
+  const all = everything
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: all.length }
     for (const it of all) c[it.status] = (c[it.status] ?? 0) + 1
@@ -97,7 +76,7 @@ export function ProductsPage() {
       (it) =>
         (filter === 'all' || it.status === filter) &&
         (!q ||
-          [it.title, it.store, it.need_title, it.room_name, ...(it.tags ?? [])].some((f) => norm(f ?? '').includes(q))),
+          [it.title, it.store, it.need_title, it.room_name, ...(it.covers ?? [])].some((f) => norm(f ?? '').includes(q))),
     )
     return sortItems(filtered, sort)
   }, [all, filter, query, sort])
@@ -117,8 +96,8 @@ export function ProductsPage() {
 
   // opening a candidate steps through exactly what this filtered, sorted list shows
   const browse = useMemo(
-    () => ({ label: tag || (current.key === 'all' ? 'Tüm adaylar' : current.label), items: visible }),
-    [tag, current, visible],
+    () => ({ label: current.key === 'all' ? 'Tüm adaylar' : current.label, items: visible }),
+    [current, visible],
   )
 
   const itemMenu = (it: { id: string; title: string }) =>
@@ -179,7 +158,6 @@ export function ProductsPage() {
                 )}
               </label>
               <div className="toolbar-right">
-                <TagFilter value={tag} options={tagOptions} onChange={setTag} />
                 <SortControl value={sort} options={PRODUCT_SORTS} onChange={setSort} />
                 <ViewToggle value={view} onChange={setView} />
               </div>

@@ -7,15 +7,12 @@ import { NEED_STATUS, ROOM_ICONS, RoomIcon } from '../icons'
 import { Link } from '../router'
 import { SortableItem, SortableList, useOrderedList } from '../components/Sortable'
 import { useContextMenu } from '../components/ContextMenu'
-import { byTagOrder, matchesTag, TagChips, TagFilter, useTagNames } from '../components/Tags'
 
 type RoomItem = Pick<Item, 'id' | 'need_id' | 'title' | 'image_url' | 'status' | 'price' | 'quantity'>
 
 export function RoomPage({ id }: { id: string }) {
   const { data, error, reload } = useData<{ room: Room; needs: Need[]; items: RoomItem[] }>(`/rooms/${id}`)
   const [pickingIcon, setPickingIcon] = useState(false)
-  const [tagFilter, setTagFilter] = useState('')
-  const tagOrder = useTagNames()
   const menu = useContextMenu()
   const [title, setTitle] = useState('')
   const [busy, setBusy] = useState(false)
@@ -56,8 +53,6 @@ export function RoomPage({ id }: { id: string }) {
   }
   const done = data?.needs.filter((n) => n.status === 'done').length ?? 0
 
-  const roomTags = byTagOrder([...new Set(needs.flatMap((n) => n.tags ?? []))], tagOrder)
-  const shownNeeds = needs.filter((n) => matchesTag(n.tags, tagFilter))
 
   const needRow = (n: Need) => {
     const items = itemsByNeed.get(n.id) ?? []
@@ -84,10 +79,9 @@ export function RoomPage({ id }: { id: string }) {
         </span>
         <span className="list-main">
           <span className="list-title">{n.title}</span>
-          {(meta || !!n.tags?.length) && (
+          {meta && (
             <span className="list-meta">
-              {meta && <span className="list-meta-text">{meta}</span>}
-              <TagChips tags={n.tags ?? []} />
+              <span className="list-meta-text">{meta}</span>
             </span>
           )}
         </span>
@@ -181,35 +175,15 @@ export function RoomPage({ id }: { id: string }) {
               )}
             </form>
 
-            {roomTags.length > 0 && (
-              <div className="collection-toolbar list-toolbar">
-                <TagFilter value={tagFilter} options={roomTags} onChange={setTagFilter} />
-                {tagFilter && (
-                  <span className="fineprint tnum filter-summary">
-                    <span>{shownNeeds.length} ihtiyaç</span>
-                  </span>
-                )}
-              </div>
-            )}
-
-            {tagFilter ? (
-              // filtered view: plain list, since reordering a subset would scramble the full order
+            <SortableList items={needs} layout="list" onReorder={reorder}>
               <ul className="list">
-                {shownNeeds.map((n) => (
-                  <li key={n.id}>{needRow(n)}</li>
+                {needs.map((n) => (
+                  <SortableItem key={n.id} id={n.id} as="li">
+                    {needRow(n)}
+                  </SortableItem>
                 ))}
               </ul>
-            ) : (
-              <SortableList items={needs} layout="list" onReorder={reorder}>
-                <ul className="list">
-                  {needs.map((n) => (
-                    <SortableItem key={n.id} id={n.id} as="li">
-                      {needRow(n)}
-                    </SortableItem>
-                  ))}
-                </ul>
-              </SortableList>
-            )}
+            </SortableList>
           </>
         )}
       </main>
