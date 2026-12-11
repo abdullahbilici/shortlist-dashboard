@@ -10,14 +10,12 @@ export type CoveredNeed = { id: string; title: string; room_id: string; room_nam
 
 const norm = (s: string) => s.toLocaleLowerCase('tr-TR')
 
-/** Every need, by room, for picking the ones a candidate also covers. */
+/** Every need, by room, for picking the ones a candidate is in. */
 function NeedPicker({
-  ownNeedId,
   selected,
   onClose,
   onSave,
 }: {
-  ownNeedId: string
   selected: string[]
   onClose: () => void
   onSave: (ids: string[]) => Promise<void>
@@ -34,12 +32,12 @@ function NeedPicker({
       .map((r) => ({
         room: r,
         needs: snap.needs
-          .filter((n) => n.room_id === r.id && n.id !== ownNeedId)
+          .filter((n) => n.room_id === r.id)
           .filter((n) => !q || norm(n.title).includes(q) || norm(r.name).includes(q))
           .sort((a, b) => a.sort - b.sort || a.created_at - b.created_at),
       }))
       .filter((g) => g.needs.length)
-  }, [query, ownNeedId])
+  }, [query])
 
   const toggle = (id: string) =>
     setPicked((prev) => {
@@ -108,18 +106,16 @@ function NeedPicker({
 }
 
 /**
- * The needs a candidate covers: the one it is listed under, plus any others (a set covering the
- * sofa, the dining table, the chairs). In a plan it fills all of them.
+ * The needs a candidate is in, all equals: it shows up in each of their lists. Taking it out of the
+ * last one moves it to "Diğer" rather than deleting it.
  */
 export function CoveredNeeds({
   itemId,
-  own,
-  covers,
+  needs,
   onChange,
 }: {
   itemId: string
-  own: { id: string; title: string }
-  covers: CoveredNeed[]
+  needs: CoveredNeed[]
   onChange: () => void
 }) {
   const [picking, setPicking] = useState(false)
@@ -127,24 +123,20 @@ export function CoveredNeeds({
     await api(`/items/${itemId}/needs`, { method: 'PUT', body: { need_ids: ids } })
     onChange()
   }
+  const remove = (n: CoveredNeed) => {
+    if (needs.length === 1 && !confirm(`"${n.title}" son ihtiyacı. Çıkarırsan aday "Diğer" odasına taşınır.`)) return
+    save(needs.filter((c) => c.id !== n.id).map((c) => c.id))
+  }
   return (
     <div className="fact">
       <dt>İhtiyaçlar</dt>
       <dd className="fact-links">
-        <Link to={`/n/${own.id}`} className="fact-link">
-          {own.title}
-        </Link>
-        {covers.map((n) => (
+        {needs.map((n) => (
           <span key={n.id} className="fact-link-wrap">
             <Link to={`/n/${n.id}`} className="fact-link" title={`${n.room_name} · ${n.title}`}>
               {n.title}
             </Link>
-            <button
-              type="button"
-              className="fact-x"
-              aria-label={`${n.title} çıkar`}
-              onClick={() => save(covers.filter((c) => c.id !== n.id).map((c) => c.id))}
-            >
+            <button type="button" className="fact-x" aria-label={`${n.title} ihtiyacından çıkar`} onClick={() => remove(n)}>
               <X size={12} strokeWidth={2.5} />
             </button>
           </span>
@@ -154,9 +146,7 @@ export function CoveredNeeds({
           Ekle
         </button>
       </dd>
-      {picking && (
-        <NeedPicker ownNeedId={own.id} selected={covers.map((c) => c.id)} onClose={() => setPicking(false)} onSave={save} />
-      )}
+      {picking && <NeedPicker selected={needs.map((c) => c.id)} onClose={() => setPicking(false)} onSave={save} />}
     </div>
   )
 }

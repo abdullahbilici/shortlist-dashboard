@@ -196,8 +196,14 @@ function StatusBadge({ item }: { item: Item }) {
 export type ContextMode = 'full' | 'need'
 
 function contextOf(item: Item, mode?: ContextMode): string | null {
-  if (!mode) return null
   const c = item as Partial<ItemWithContext>
+  if (!mode) {
+    // a need's own list: say which other needs this candidate is also in
+    const others = c.covers ?? []
+    if (!others.length) return null
+    const shown = others.slice(0, 2).join(', ')
+    return `${item.store ? `${item.store} · ` : ''}+ ${shown}${others.length > 2 ? ` +${others.length - 2}` : ''}`
+  }
   if (!c.need_title) return null
   const base = mode === 'need' || !c.room_name ? c.need_title : `${c.room_name} · ${c.need_title}`
   // a set covering other needs too: name the first ones

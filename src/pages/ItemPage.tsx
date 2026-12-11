@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ItemPlans } from '../components/Plans'
+import { entryState } from '../router'
 import { CoveredNeeds, type CoveredNeed } from '../components/CoveredNeeds'
 import { ArrowUp, ArrowUpRight, ImagePlus, LoaderCircle, MessageCircle, X } from 'lucide-react'
 import { uploadPhoto, usePasteImage } from '../image'
 import { PhotoSource } from '../components/PhotoSource'
-import { SiblingButtons, useSiblingNav, type Sibling } from '../components/SiblingNav'
+import { SiblingButtons, useSiblingNav, type BrowseList, type Sibling } from '../components/SiblingNav'
 import { api, getName, useData, type Item, type ItemStatus, type Need, type Post, type Room } from '../api'
 import { ConfirmButton, ErrorBox, Linkify, Loading, Sheet, Thumb, TopBar } from '../components/ui'
 import { draftFrom, draftToBody, ItemForm } from '../components/ItemForm'
@@ -20,8 +21,8 @@ type Data = {
   siblings: Sibling[]
   /** Plans this candidate is in. */
   plan_ids?: string[]
-  /** Other needs it covers besides its own. */
-  covers?: CoveredNeed[]
+  /** Every need it is in, the one it is listed under first. */
+  needs?: CoveredNeed[]
 }
 
 function Composer({ itemId, onPosted }: { itemId: string; onPosted: () => Promise<void> }) {
@@ -124,6 +125,12 @@ export function ItemPage({ id }: { id: string }) {
   const swipeRef = useRef<HTMLDivElement>(null)
   const nav = useSiblingNav(id, data?.siblings, swipeRef)
 
+  // show the need it was opened from (it can be in several), else the one it is listed under
+  const fromNeed = (entryState().browse as BrowseList | undefined)?.needId
+  const crumbNeed = data
+    ? (data.needs ?? []).find((n) => n.id === fromNeed) ?? { ...data.need, room_name: data.room.name }
+    : null
+
   async function setStatus(status: ItemStatus) {
     await api(`/items/${id}`, { method: 'PATCH', body: { status } })
     reload()
@@ -140,8 +147,8 @@ export function ItemPage({ id }: { id: string }) {
         crumbs={
           data
             ? [
-                { label: data.room.name, to: `/r/${data.room.id}` },
-                { label: data.need.title, to: `/n/${data.need.id}` },
+                { label: crumbNeed!.room_name, to: `/r/${crumbNeed!.room_id}` },
+                { label: crumbNeed!.title, to: `/n/${crumbNeed!.id}` },
                 { label: data.item.title, to: `/i/${data.item.id}`, wideOnly: true },
               ]
             : []
@@ -217,7 +224,7 @@ export function ItemPage({ id }: { id: string }) {
                       </dd>
                     </div>
                     <ItemPlans itemId={id} planIds={data.plan_ids ?? []} onChange={reload} />
-                    <CoveredNeeds itemId={id} own={data.need} covers={data.covers ?? []} onChange={reload} />
+                    <CoveredNeeds itemId={id} needs={data.needs ?? [{ ...data.need, room_name: data.room.name }]} onChange={reload} />
                     {data.item.created_by && (
                       <div className="fact">
                         <dt>Ekleyen</dt>

@@ -7,11 +7,22 @@ import { sortItems, type SortKey } from './ItemViews'
 export type Sibling = Pick<Item, 'id' | 'title' | 'image_url' | 'price' | 'quantity' | 'status' | 'sort' | 'created_at'>
 
 /** The list a candidate was opened from (a plan, a filtered list), in the order it was shown. */
-export type BrowseList = { label: string; items: Pick<Item, 'id' | 'title' | 'image_url'>[] }
+export type BrowseList = {
+  label: string
+  items: Pick<Item, 'id' | 'title' | 'image_url'>[]
+  /** Set when opened from a need's list, so the candidate page shows that need above it. */
+  needId?: string
+}
 
 /** Stored with the candidate's history entry when it is opened from a list. */
 export function browseState(list: BrowseList) {
-  return { browse: { label: list.label, items: list.items.map(({ id, title, image_url }) => ({ id, title, image_url })) } }
+  return {
+    browse: {
+      label: list.label,
+      needId: list.needId,
+      items: list.items.map(({ id, title, image_url }) => ({ id, title, image_url })),
+    },
+  }
 }
 
 const NEED_SORTS: SortKey[] = ['manual', 'price_asc', 'price_desc', 'newest']

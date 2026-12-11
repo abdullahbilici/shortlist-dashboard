@@ -25,7 +25,7 @@ type TagRow = { id: string; name: string; sort: number } & Row
 type NeedTagRow = { need_id: string; tag_id: string }
 type PlanRow = { id: string; name: string; sort: number; created_at: number } & Row
 type PlanItemRow = { plan_id: string; item_id: string }
-type ItemNeedRow = { item_id: string; need_id: string }
+type ItemNeedRow = { item_id: string; need_id: string; sort?: number }
 
 export type Snapshot = {
   version: number
@@ -82,7 +82,20 @@ export function seedCache(raw: Snapshot) {
   const roomById = new Map(rooms.map((r) => [r.id, r]))
   const needById = new Map(s.needs.map((n) => [n.id, n]))
   const needsByRoom = groupBy(s.needs, (n) => n.room_id)
-  const itemsByNeed = groupBy(s.items, (i) => i.need_id)
+  // which needs each candidate is in (the one it is listed under, and the others), each with its order
+  // there; in a need's own list every member is an equal
+  const itemById = new Map(s.items.map((i) => [i.id, i]))
+  const memberships = [
+    ...s.items.map((i) => ({ item_id: i.id, need_id: i.need_id, sort: i.sort })),
+    ...(raw.item_needs ?? []).map((r) => ({ item_id: r.item_id, need_id: r.need_id, sort: r.sort ?? 0 })),
+  ]
+  /** A need's candidates, each with its order in that need. */
+  const itemsByNeed = new Map<string, ItemRow[]>()
+  for (const m of memberships) {
+    const i = itemById.get(m.item_id)
+    if (i) itemsByNeed.set(m.need_id, [...(itemsByNeed.get(m.need_id) ?? []), { ...i, sort: m.sort }])
+  }
+  const needIdsOf = groupBy(memberships, (m) => m.item_id)
   const postsByItem = groupBy(s.posts, (p) => p.item_id)
   const tagById = new Map(s.tags.map((t) => [t.id, t]))
   const tagOrder = (a: TagRow, b: TagRow) => a.sort - b.sort || byName(a.name, b.name)
@@ -92,12 +105,18 @@ export function seedCache(raw: Snapshot) {
     const tags = links.map((l) => tagById.get(l.tag_id)).filter((t): t is TagRow => !!t).sort(tagOrder)
     tagsOfNeed.set(needId, tags.map((t) => t.name))
   }
-  // extra needs per candidate, and the candidates listed elsewhere that also cover a need
-  const extrasOf = groupBy(raw.item_needs ?? [], (r) => r.item_id)
-  const coverersOf = groupBy(raw.item_needs ?? [], (r) => r.need_id)
-  const coveredNeeds = (itemId: string) =>
-    (extrasOf.get(itemId) ?? []).map((r) => needById.get(r.need_id)).filter((n): n is NeedRow => !!n)
-  const itemsOfRoom = (roomId: string) => (needsByRoom.get(roomId) ?? []).flatMap((n) => itemsByNeed.get(n.id) ?? [])
+  /** The needs a candidate is in other than `except` (by default the one it is listed under). */
+  const otherNeeds = (itemId: string, except?: string) => {
+    const own = except ?? itemById.get(itemId)?.need_id
+    return (needIdsOf.get(itemId) ?? [])
+      .filter((m) => m.need_id !== own)
+      .map((m) => needById.get(m.need_id))
+      .filter((n): n is NeedRow => !!n)
+  }
+  /** A room's candidates, once each, as members of the room's needs (need_id = the need there). */
+  const membersOfRoom = (roomId: string) =>
+    (needsByRoom.get(roomId) ?? []).flatMap((n) => (itemsByNeed.get(n.id) ?? []).map((i) => ({ ...i, need_id: n.id })))
+  const itemsOfRoom = (roomId: string) => [...new Map(membersOfRoom(roomId).map((i) => [i.id, i])).values()]
 
   // dashboard: /rooms
   setCached('/rooms', {
@@ -122,7 +141,7 @@ export function seedCache(raw: Snapshot) {
   // group screens: /rooms/:id
   for (const room of rooms) {
     const needs = [...(needsByRoom.get(room.id) ?? [])].sort((a, b) => a.sort - b.sort || a.created_at - b.created_at)
-    const live = itemsOfRoom(room.id).filter((i) => i.status !== 'rejected')
+    const live = membersOfRoom(room.id).filter((i) => i.status !== 'rejected')
     setCached(`/rooms/${room.id}`, {
       room,
       needs: needs.map((n) => ({
@@ -158,14 +177,17 @@ export function seedCache(raw: Snapshot) {
       room: { id: room.id, name: room.name, icon: room.icon },
       posts: [...(postsByItem.get(item.id) ?? [])].sort((a, b) => a.created_at - b.created_at),
       plan_ids: (raw.plan_items ?? []).filter((r) => r.item_id === item.id).map((r) => r.plan_id),
-      covers: coveredNeeds(item.id)
-        .map((n) => ({ n, room: roomById.get(n.room_id) }))
-        .filter((x) => !!x.room)
-        .sort(
-          (x, y) =>
-            x.room!.sort - y.room!.sort || x.room!.created_at - y.room!.created_at || x.n.sort - y.n.sort || x.n.created_at - y.n.created_at,
-        )
-        .map(({ n, room }) => ({ id: n.id, title: n.title, room_id: room!.id, room_name: room!.name })),
+      // every need it is in, the one it is listed under first
+      needs: [
+        need,
+        ...otherNeeds(item.id).sort((x, y) => {
+          const rx = roomById.get(x.room_id)
+          const ry = roomById.get(y.room_id)
+          return (rx?.sort ?? 0) - (ry?.sort ?? 0) || (rx?.created_at ?? 0) - (ry?.created_at ?? 0) || x.sort - y.sort || x.created_at - y.created_at
+        }),
+      ]
+        .filter((n) => roomById.has(n.room_id))
+        .map((n) => ({ id: n.id, title: n.title, room_id: n.room_id, room_name: roomById.get(n.room_id)!.name })),
       siblings: needItems(item.need_id).map((i) => ({
         id: i.id,
         title: i.title,
@@ -198,7 +220,7 @@ export function seedCache(raw: Snapshot) {
         room_sort: room.sort,
         room_created_at: room.created_at,
         post_count: (postsByItem.get(i.id) ?? []).length,
-        covers: coveredNeeds(i.id).map((n) => n.title),
+        covers: otherNeeds(i.id).map((n) => n.title),
         tags: tagsOfNeed.get(i.need_id) ?? [],
       },
     ]
@@ -219,12 +241,11 @@ export function seedCache(raw: Snapshot) {
     setCached(`/needs/${need.id}`, {
       need: { ...need, tags: tagsOfNeed.get(need.id) ?? [] },
       room: { id: room.id, name: room.name, icon: room.icon },
-      items: needItems(need.id).map((i) => ({ ...i, post_count: (postsByItem.get(i.id) ?? []).length })),
-      covered_by: (coverersOf.get(need.id) ?? [])
-        .map((r) => listById.get(r.item_id))
-        .filter((i) => !!i)
-        .sort((x, y) => y!.created_at - x!.created_at)
-        .map((i) => withoutSortKeys(i!)),
+      items: needItems(need.id).map((i) => ({
+        ...i,
+        post_count: (postsByItem.get(i.id) ?? []).length,
+        covers: otherNeeds(i.id, need.id).map((n) => n.title),
+      })),
     })
   }
 
@@ -253,7 +274,7 @@ export function seedCache(raw: Snapshot) {
             a.need_created_at - b.need_created_at ||
             a.sort - b.sort,
         )
-      const covered = new Set(items.flatMap((i) => [i.need_id, ...coveredNeeds(i.id).map((n) => n.id)]))
+      const covered = new Set(items.flatMap((i) => (needIdsOf.get(i.id) ?? []).map((m) => m.need_id)))
       const missing = openNeeds
         .filter((n) => !covered.has(n.id))
         .map((n) => {

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ImagePlus, Plus } from 'lucide-react'
-import { api, getName, useData, type Item, type ItemWithContext, type Need, type Room } from '../api'
+import { api, getName, useData, type Item, type Need, type Room } from '../api'
 import { ErrorBox, Loading, Sheet, TopBar } from '../components/ui'
 import { InlineText } from '../components/InlineEdit'
 import { TagEditor } from '../components/Tags'
@@ -24,8 +24,6 @@ type Data = {
   need: Need
   room: Pick<Room, 'id' | 'name' | 'icon'>
   items: Item[]
-  /** Candidates listed under other needs that also cover this one (sets, bundles). */
-  covered_by?: ItemWithContext[]
 }
 
 export function NeedPage({ id }: { id: string }) {
@@ -151,21 +149,11 @@ export function NeedPage({ id }: { id: string }) {
                 )}
                 <ItemCollection
                   items={shown}
+                  browse={{ label: '', needId: id, items: shown }}
                   view={view}
                   menu={itemMenu}
                   onReorder={sort === 'manual' ? reorder : undefined}
                 />
-              </>
-            )}
-
-            {!!data.covered_by?.length && (
-              <>
-                <div className="section-head">
-                  <h2>
-                    Bunu da karşılayanlar <span className="count">{data.covered_by.length}</span>
-                  </h2>
-                </div>
-                <ItemCollection items={data.covered_by} view="list" showContext="full" />
               </>
             )}
           </>

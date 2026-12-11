@@ -44,8 +44,10 @@ protected by a single shared password, so it is meant for a team, a family or a 
 - **Plans.** A plan is one combination of candidates ("this sofa with that TV"). Make as many as you
   like, copy one and swap a few things, and compare what each costs, what is already bought and which
   needs it still leaves open. A candidate in any plan reads as *Seçildi* (chosen).
-- **Sets that cover several needs.** A candidate can cover more needs than the one it is listed under
-  (a furniture set: sofa, dining table, chairs). In a plan it fills all of them.
+- **One candidate, several needs.** A candidate can be in more than one need (a furniture set: sofa,
+  dining table, chairs) and shows up in each of their lists, in each need's own order. In a plan it
+  fills all of them. Deleting a need or taking a candidate out of its last need moves it to *Diğer*
+  instead of deleting it.
 - **Comments per candidate**, with link previews and photos.
 - **All candidates** in one place: filter by status, search, sort by price or group, list or grid.
 - **Recent updates.** Who added, changed, commented or deleted what, with unread markers.
