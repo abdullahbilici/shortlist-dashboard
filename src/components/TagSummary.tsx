@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Pencil, Tag as TagIcon } from 'lucide-react'
+import { Layers, Pencil, Tag as TagIcon, type LucideIcon } from 'lucide-react'
 import { api, useData, type Tag } from '../api'
 import { formatPrice } from '../format'
 import { Link } from '../router'
@@ -7,9 +7,50 @@ import { InlineText } from './InlineEdit'
 import { ConfirmButton, Progress, Sheet } from './ui'
 import { SortableItem, SortableList, useOrderedList } from './Sortable'
 
+type Totals = Pick<Tag, 'need_count' | 'done_count' | 'spent_total' | 'planned_total'>
+
+function TagRow({
+  name,
+  to,
+  icon: Icon,
+  totals,
+  fixed,
+}: {
+  name: string
+  to: string
+  icon: LucideIcon
+  totals: Totals
+  fixed?: boolean
+}) {
+  return (
+    <Link to={to} className={`list-row tag-row ${fixed ? 'fixed' : ''}`}>
+      <span className="status-icon">
+        <Icon size={17} strokeWidth={2} />
+      </span>
+      <span className="list-main">
+        <span className="list-title">{name}</span>
+        <span className="list-meta">
+          {totals.done_count}/{totals.need_count} ihtiyaç tamamlandı
+        </span>
+        <Progress value={totals.done_count} total={totals.need_count} />
+      </span>
+      <span className="tag-money">
+        <span>
+          <small>Harcanan</small>
+          {formatPrice(totals.spent_total) || '₺0'}
+        </span>
+        <span>
+          <small>Alınacak</small>
+          {formatPrice(totals.planned_total) || '₺0'}
+        </span>
+      </span>
+    </Link>
+  )
+}
+
 /** Dashboard section: progress and money per tag, plus renaming/deleting tags. */
 export function TagSummary() {
-  const { data, reload } = useData<{ tags: Tag[] }>('/tags')
+  const { data, reload } = useData<{ tags: Tag[]; all: Totals }>('/tags')
   const [editing, setEditing] = useState(false)
   const [tags, setTags] = useOrderedList(data?.tags)
   if (!tags.length) return null
@@ -28,32 +69,19 @@ export function TagSummary() {
           Düzenle
         </button>
       </div>
+      {data?.all && (
+        // "Hepsi" is not a real tag: it covers every need, cannot be moved, renamed or deleted
+        <ul className="list tag-list">
+          <li>
+            <TagRow name="Hepsi" to="/urunler" icon={Layers} totals={data.all} fixed />
+          </li>
+        </ul>
+      )}
       <SortableList items={tags} layout="list" onReorder={reorder}>
         <ul className="list tag-list">
           {tags.map((t) => (
             <SortableItem key={t.id} id={t.id} as="li">
-              <Link to={`/urunler?etiket=${encodeURIComponent(t.name)}`} className="list-row tag-row">
-                <span className="status-icon">
-                  <TagIcon size={17} strokeWidth={2} />
-                </span>
-                <span className="list-main">
-                  <span className="list-title">{t.name}</span>
-                  <span className="list-meta">
-                    {t.done_count}/{t.need_count} ihtiyaç tamamlandı
-                  </span>
-                  <Progress value={t.done_count} total={t.need_count} />
-                </span>
-                <span className="tag-money">
-                  <span>
-                    <small>Harcanan</small>
-                    {formatPrice(t.spent_total) || '₺0'}
-                  </span>
-                  <span>
-                    <small>Alınacak</small>
-                    {formatPrice(t.planned_total) || '₺0'}
-                  </span>
-                </span>
-              </Link>
+              <TagRow name={t.name} to={`/urunler?etiket=${encodeURIComponent(t.name)}`} icon={TagIcon} totals={t} />
             </SortableItem>
           ))}
         </ul>

@@ -276,7 +276,15 @@ app.get('/tags', async (c) => {
      GROUP BY t.id
      ORDER BY t.sort, t.name COLLATE NOCASE`,
   ).all()
-  return c.json({ tags: results })
+  // the same numbers across every need, shown as a fixed "all" row next to the tags
+  const all = await c.env.DB.prepare(
+    `SELECT
+       (SELECT COUNT(*) FROM needs) AS need_count,
+       (SELECT COUNT(*) FROM needs WHERE status = 'done') AS done_count,
+       (SELECT COALESCE(SUM(price), 0) FROM items WHERE status = 'bought') AS spent_total,
+       (SELECT COALESCE(SUM(price), 0) FROM items WHERE status = 'chosen') AS planned_total`,
+  ).first()
+  return c.json({ tags: results, all })
 })
 
 /** Replaces a need's tags with `names` (created on the fly; case-insensitive match to existing tags). */

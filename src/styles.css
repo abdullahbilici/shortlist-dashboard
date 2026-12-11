@@ -1986,3 +1986,7 @@ button.section-link { border: 0; background: transparent; padding: 0; cursor: po
 
 /* dashboard tag rows have money on the right; keep the grip clear of it */
 .tag-list .sortable .list-row { padding-right: 40px; }
+
+/* the fixed "Hepsi" row lines up with the draggable tag rows below it */
+.tag-row.fixed { padding-right: 40px; }
+.tag-row.fixed .list-title { font-weight: 650; }
