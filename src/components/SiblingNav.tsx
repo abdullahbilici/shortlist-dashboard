@@ -40,8 +40,10 @@ export function useSiblingNav(
 ) {
   const ordered = useMemo(() => sortItems((siblings ?? []) as Item[], needSortPref()), [siblings])
   const index = ordered.findIndex((s) => s.id === currentId)
-  const prev = index > 0 ? ordered[index - 1] : null
-  const next = index >= 0 && index < ordered.length - 1 ? ordered[index + 1] : null
+  // wraps around: after the last candidate comes the first one again
+  const n = ordered.length
+  const prev = index >= 0 && n > 1 ? ordered[(index - 1 + n) % n] : null
+  const next = index >= 0 && n > 1 ? ordered[(index + 1) % n] : null
 
   const go = (target: { id: string } | null) => target && navigate(`/i/${target.id}`, true)
   // the swipe area only exists once the page has data, so (re)bind the touch listeners then
