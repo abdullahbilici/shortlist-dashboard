@@ -2035,3 +2035,37 @@ button.section-link { border: 0; background: transparent; padding: 0; cursor: po
 .item-row-price small { font-size: var(--fs-xs); font-weight: 500; color: var(--text-3); }
 
 .item-hero-qty { margin: -16px 0 24px; font-size: var(--fs-sm); color: var(--text-3); }
+
+/* ---------- previous / next candidate ---------- */
+
+.swipe-area { will-change: transform; }
+
+.item-eyebrow { display: flex; gap: 12px; }
+.sibling-count { color: var(--text-3); }
+
+.sibling-nav {
+  position: fixed;
+  top: 50%;
+  z-index: 15;
+  display: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-2);
+  box-shadow: var(--overlay-shadow);
+  transition: color 0.15s, transform 0.15s;
+}
+
+.sibling-nav:hover { color: var(--text); transform: scale(1.06); }
+.sibling-nav.prev { left: max(16px, calc((100vw - 1040px) / 2 - 64px)); }
+.sibling-nav.next { right: max(16px, calc((100vw - 1040px) / 2 - 64px)); }
+
+/* desktop with a mouse only; phones swipe instead */
+/* only where there is room beside the content column */
+@media (hover: hover) and (pointer: fine) and (min-width: 1180px) {
+  .sibling-nav { display: grid; }
+}

@@ -670,11 +670,15 @@ app.get('/items/:id', async (c) => {
   const need = await c.env.DB.prepare('SELECT id, title, room_id FROM needs WHERE id = ?')
     .bind(item.need_id)
     .first<{ room_id: string }>()
-  const [room, posts] = await c.env.DB.batch([
+  const [room, posts, siblings] = await c.env.DB.batch([
     c.env.DB.prepare('SELECT id, name, icon FROM rooms WHERE id = ?').bind(need?.room_id ?? ''),
     c.env.DB.prepare('SELECT * FROM posts WHERE item_id = ? ORDER BY created_at').bind(id),
+    // the need's candidates (in its manual order) for previous/next navigation; the client re-sorts if needed
+    c.env.DB.prepare(
+      'SELECT id, title, price, quantity, status, sort, created_at FROM items WHERE need_id = ? ORDER BY sort, created_at DESC',
+    ).bind(item.need_id),
   ])
-  return c.json({ item, need, room: room.results[0], posts: posts.results })
+  return c.json({ item, need, room: room.results[0], posts: posts.results, siblings: siblings.results })
 })
 
 app.patch('/items/:id', async (c) => {

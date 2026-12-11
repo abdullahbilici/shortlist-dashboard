@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowUp, ArrowUpRight, ImagePlus, LoaderCircle, MessageCircle, X } from 'lucide-react'
 import { uploadPhoto, usePasteImage } from '../image'
 import { PhotoSource } from '../components/PhotoSource'
+import { SiblingButtons, useSiblingNav, type Sibling } from '../components/SiblingNav'
 import { api, getName, useData, type Item, type ItemStatus, type Need, type Post, type Room } from '../api'
 import { ConfirmButton, ErrorBox, Linkify, Loading, Sheet, Thumb, TopBar } from '../components/ui'
 import { draftFrom, draftToBody, ItemForm } from '../components/ItemForm'
@@ -14,6 +15,7 @@ type Data = {
   need: Pick<Need, 'id' | 'title' | 'room_id'>
   room: Pick<Room, 'id' | 'name' | 'icon'>
   posts: Post[]
+  siblings: Sibling[]
 }
 
 function Composer({ itemId, onPosted }: { itemId: string; onPosted: () => Promise<void> }) {
@@ -75,7 +77,12 @@ function Composer({ itemId, onPosted }: { itemId: string; onPosted: () => Promis
             <img src={photo} alt="" />
           )}
           {photo && (
-            <button type="button" className="composer-attachment-remove" onClick={() => setPhoto('')} aria-label="Fotoğrafı kaldır">
+            <button
+              type="button"
+              className="composer-attachment-remove"
+              onClick={() => setPhoto('')}
+              aria-label="Fotoğrafı kaldır"
+            >
               <X size={14} strokeWidth={2.5} />
             </button>
           )}
@@ -108,6 +115,8 @@ export function ItemPage({ id }: { id: string }) {
   const { data, error, reload } = useData<Data>(`/items/${id}`)
   const [editing, setEditing] = useState(false)
   const me = getName()
+  const swipeRef = useRef<HTMLDivElement>(null)
+  const nav = useSiblingNav(id, data?.siblings, swipeRef)
 
   async function setStatus(status: ItemStatus) {
     await api(`/items/${id}`, { method: 'PATCH', body: { status } })
@@ -138,102 +147,121 @@ export function ItemPage({ id }: { id: string }) {
         {!data && !error && <Loading />}
         {data && (
           <>
-            <section className="item-hero">
-              <div className="item-hero-image">
-                <Thumb src={data.item.image_url} alt={data.item.title} />
-              </div>
-              <div className="item-hero-info">
-                {data.item.store && <p className="eyebrow">{data.item.store}</p>}
-                <h1 className="title">{data.item.title}</h1>
-                <p className="item-hero-price">{formatPrice(lineTotal(data.item), data.item.currency) || 'Fiyat yok'}</p>
-                {data.item.quantity > 1 && (
-                  <p className="item-hero-qty tnum">
-                    {data.item.quantity} adet
-                    {data.item.price != null && <> × {formatPrice(data.item.price, data.item.currency)}</>}
-                  </p>
-                )}
-                {data.item.url && (
-                  <a className="btn primary store-button" href={data.item.url} target="_blank" rel="noopener noreferrer">
-                    {data.item.store ? `${data.item.store} sayfasını aç` : 'Mağaza sayfasını aç'}
-                    <ArrowUpRight size={17} strokeWidth={2.25} />
-                  </a>
-                )}
-                <div className="status-chips" role="radiogroup" aria-label="Durum">
-                  {ITEM_STATUS_ORDER.map((s) => {
-                    const Icon = ITEM_STATUS[s].icon
-                    return (
-                      <button
-                        key={s}
-                        role="radio"
-                        aria-checked={data.item.status === s}
-                        className={`chip chip-${s} ${data.item.status === s ? 'selected' : ''}`}
-                        onClick={() => setStatus(s)}
-                      >
-                        <Icon size={15} strokeWidth={2} />
-                        {ITEM_STATUS[s].label}
-                      </button>
-                    )
-                  })}
+            <div ref={swipeRef} className="swipe-area">
+              <section className="item-hero">
+                <div className="item-hero-image">
+                  <Thumb src={data.item.image_url} alt={data.item.title} />
                 </div>
-                {data.item.notes && <p className="notes">{data.item.notes}</p>}
-                {data.item.created_by && (
-                  <p className="fineprint">
-                    {data.item.created_by} ekledi, {timeAgo(data.item.created_at)}
+                <div className="item-hero-info">
+                  {(data.item.store || nav.total > 1) && (
+                    <p className="eyebrow tnum item-eyebrow">
+                      {data.item.store && <span>{data.item.store}</span>}
+                      {nav.total > 1 && nav.index >= 0 && (
+                        <span className="sibling-count">
+                          {nav.index + 1} / {nav.total}
+                        </span>
+                      )}
+                    </p>
+                  )}
+                  <h1 className="title">{data.item.title}</h1>
+                  <p className="item-hero-price">
+                    {formatPrice(lineTotal(data.item), data.item.currency) || 'Fiyat yok'}
                   </p>
-                )}
-              </div>
-            </section>
+                  {data.item.quantity > 1 && (
+                    <p className="item-hero-qty tnum">
+                      {data.item.quantity} adet
+                      {data.item.price != null && <> × {formatPrice(data.item.price, data.item.currency)}</>}
+                    </p>
+                  )}
+                  {data.item.url && (
+                    <a
+                      className="btn primary store-button"
+                      href={data.item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {data.item.store ? `${data.item.store} sayfasını aç` : 'Mağaza sayfasını aç'}
+                      <ArrowUpRight size={17} strokeWidth={2.25} />
+                    </a>
+                  )}
+                  <div className="status-chips" role="radiogroup" aria-label="Durum">
+                    {ITEM_STATUS_ORDER.map((s) => {
+                      const Icon = ITEM_STATUS[s].icon
+                      return (
+                        <button
+                          key={s}
+                          role="radio"
+                          aria-checked={data.item.status === s}
+                          className={`chip chip-${s} ${data.item.status === s ? 'selected' : ''}`}
+                          onClick={() => setStatus(s)}
+                        >
+                          <Icon size={15} strokeWidth={2} />
+                          {ITEM_STATUS[s].label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  {data.item.notes && <p className="notes">{data.item.notes}</p>}
+                  {data.item.created_by && (
+                    <p className="fineprint">
+                      {data.item.created_by} ekledi, {timeAgo(data.item.created_at)}
+                    </p>
+                  )}
+                </div>
+              </section>
 
-            <section className="feed">
-              <div className="section-head">
-                <h2>
-                  Yorumlar <span className="count">{data.posts.length}</span>
-                </h2>
-              </div>
-              {data.posts.length === 0 ? (
-                <div className="feed-empty">
-                  <MessageCircle size={20} strokeWidth={1.5} />
-                  <span>Bu aday hakkında ne düşünüyorsun? Benzer ürünlerin linklerini de buraya atabilirsin.</span>
+              <section className="feed">
+                <div className="section-head">
+                  <h2>
+                    Yorumlar <span className="count">{data.posts.length}</span>
+                  </h2>
                 </div>
-              ) : (
-                <ul className="posts">
-                  {data.posts.map((p) => (
-                    <li key={p.id} className={`post ${p.author && p.author === me ? 'mine' : ''}`}>
-                      <div className="post-head">
-                        <span className="avatar" aria-hidden>
-                          {(p.author || '?').slice(0, 1).toLocaleUpperCase('tr-TR')}
-                        </span>
-                        <strong>{p.author || 'Biri'}</strong>
-                        <span className="post-time">{timeAgo(p.created_at)}</span>
-                        <span className="post-delete">
-                          <ConfirmButton compact confirmLabel="Sil" onConfirm={() => deletePost(p.id)} />
-                        </span>
-                      </div>
-                      {p.body && (
-                        <p className="post-body">
-                          <Linkify text={p.body} />
-                        </p>
-                      )}
-                      {p.image_url && (
-                        <a className="post-photo" href={p.image_url} target="_blank" rel="noopener noreferrer">
-                          <img src={p.image_url} alt="" loading="lazy" />
-                        </a>
-                      )}
-                      {p.link_url && (p.link_title || p.link_image) && (
-                        <a className="link-card" href={p.link_url} target="_blank" rel="noopener noreferrer">
-                          {p.link_image && <Thumb src={p.link_image} alt="" className="thumb-sm" />}
-                          <span className="link-card-text">
-                            <strong>{p.link_title || hostOf(p.link_url)}</strong>
-                            <span>{hostOf(p.link_url)}</span>
+                {data.posts.length === 0 ? (
+                  <div className="feed-empty">
+                    <MessageCircle size={20} strokeWidth={1.5} />
+                    <span>Bu aday hakkında ne düşünüyorsun? Benzer ürünlerin linklerini de buraya atabilirsin.</span>
+                  </div>
+                ) : (
+                  <ul className="posts">
+                    {data.posts.map((p) => (
+                      <li key={p.id} className={`post ${p.author && p.author === me ? 'mine' : ''}`}>
+                        <div className="post-head">
+                          <span className="avatar" aria-hidden>
+                            {(p.author || '?').slice(0, 1).toLocaleUpperCase('tr-TR')}
                           </span>
-                          <ArrowUpRight size={16} className="link-card-arrow" />
-                        </a>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+                          <strong>{p.author || 'Biri'}</strong>
+                          <span className="post-time">{timeAgo(p.created_at)}</span>
+                          <span className="post-delete">
+                            <ConfirmButton compact confirmLabel="Sil" onConfirm={() => deletePost(p.id)} />
+                          </span>
+                        </div>
+                        {p.body && (
+                          <p className="post-body">
+                            <Linkify text={p.body} />
+                          </p>
+                        )}
+                        {p.image_url && (
+                          <a className="post-photo" href={p.image_url} target="_blank" rel="noopener noreferrer">
+                            <img src={p.image_url} alt="" loading="lazy" />
+                          </a>
+                        )}
+                        {p.link_url && (p.link_title || p.link_image) && (
+                          <a className="link-card" href={p.link_url} target="_blank" rel="noopener noreferrer">
+                            {p.link_image && <Thumb src={p.link_image} alt="" className="thumb-sm" />}
+                            <span className="link-card-text">
+                              <strong>{p.link_title || hostOf(p.link_url)}</strong>
+                              <span>{hostOf(p.link_url)}</span>
+                            </span>
+                            <ArrowUpRight size={16} className="link-card-arrow" />
+                          </a>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            </div>
+            <SiblingButtons prev={nav.prev} next={nav.next} go={nav.go} />
             <Composer itemId={id} onPosted={reload} />
           </>
         )}
