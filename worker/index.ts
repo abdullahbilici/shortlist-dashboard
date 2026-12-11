@@ -675,7 +675,7 @@ app.get('/items/:id', async (c) => {
     c.env.DB.prepare('SELECT * FROM posts WHERE item_id = ? ORDER BY created_at').bind(id),
     // the need's candidates (in its manual order) for previous/next navigation; the client re-sorts if needed
     c.env.DB.prepare(
-      'SELECT id, title, price, quantity, status, sort, created_at FROM items WHERE need_id = ? ORDER BY sort, created_at DESC',
+      'SELECT id, title, image_url, price, quantity, status, sort, created_at FROM items WHERE need_id = ? ORDER BY sort, created_at DESC',
     ).bind(item.need_id),
   ])
   return c.json({ item, need, room: room.results[0], posts: posts.results, siblings: siblings.results })

@@ -135,14 +135,33 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
   return data as T
 }
 
-/** Loads a GET endpoint and refreshes it whenever the tab becomes visible again. */
+/**
+ * In-memory copy of the last response per GET path. Pages render it immediately and refresh
+ * in the background (stale-while-revalidate), so moving between screens shows no loading state.
+ */
+const cache = new Map<string, unknown>()
+const inflight = new Map<string, Promise<unknown>>()
+
+/** Loads `path` into the cache ahead of time (e.g. the next candidate), without rendering anything. */
+export function prefetch(path: string) {
+  if (cache.has(path) || inflight.has(path)) return
+  const p = api(path)
+    .then((d) => cache.set(path, d))
+    .catch(() => {})
+    .finally(() => inflight.delete(path))
+  inflight.set(path, p)
+}
+
+/** Loads a GET endpoint (showing any cached copy first) and refreshes it whenever the tab becomes visible again. */
 export function useData<T>(path: string) {
-  const [data, setData] = useState<T | null>(null)
+  const [data, setData] = useState<T | null>(() => (cache.get(path) as T | undefined) ?? null)
   const [error, setError] = useState<string | null>(null)
 
   const reload = useCallback(async () => {
     try {
-      setData(await api<T>(path))
+      const fresh = await api<T>(path)
+      cache.set(path, fresh)
+      setData(fresh)
       setError(null)
     } catch (e) {
       if (!(e instanceof AuthError)) setError((e as Error).message)
@@ -150,10 +169,10 @@ export function useData<T>(path: string) {
   }, [path])
 
   useEffect(() => {
-    setData(null)
+    setData((cache.get(path) as T | undefined) ?? null)
     setError(null)
     reload()
-  }, [reload])
+  }, [path, reload])
 
   useEffect(() => {
     const onVisible = () => document.visibilityState === 'visible' && reload()

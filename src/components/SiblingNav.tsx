@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import type { Item } from '../api'
+import { prefetch, type Item } from '../api'
 import { navigate } from '../router'
 import { sortItems, type SortKey } from './ItemViews'
 
-export type Sibling = Pick<Item, 'id' | 'title' | 'price' | 'quantity' | 'status' | 'sort' | 'created_at'>
+export type Sibling = Pick<Item, 'id' | 'title' | 'image_url' | 'price' | 'quantity' | 'status' | 'sort' | 'created_at'>
 
 const NEED_SORTS: SortKey[] = ['manual', 'price_asc', 'price_desc', 'newest']
 
@@ -48,6 +48,15 @@ export function useSiblingNav(
   const go = (target: { id: string } | null) => target && navigate(`/i/${target.id}`, true)
   // the swipe area only exists once the page has data, so (re)bind the touch listeners then
   const ready = siblings !== undefined
+
+  // warm up the neighbours so stepping to them shows no loading state
+  useEffect(() => {
+    for (const s of [prev, next]) {
+      if (!s) continue
+      prefetch(`/items/${s.id}`)
+      if (s.image_url) new Image().src = s.image_url
+    }
+  }, [prev?.id, next?.id])
 
   // keep the latest targets for the listeners below without re-binding them on every render
   const targets = useRef({ prev, next })
