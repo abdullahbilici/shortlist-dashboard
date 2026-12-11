@@ -2146,3 +2146,9 @@ html.kb-open .sheet-body { padding-bottom: 16px; }
 }
 
 html.kb-open .composer-wrap { padding-bottom: 8px; }
+
+/* overflow-safe centring: auto margins centre the card, but if it does not fit it starts at the
+   top and scrolls instead of being pushed off the top edge (justify-content: center would clip) */
+.login { justify-content: flex-start; }
+.login-card { margin-block: auto; flex-shrink: 0; }
+html.kb-open .login { padding-top: calc(env(safe-area-inset-top) + 12px); padding-bottom: 12px; }
