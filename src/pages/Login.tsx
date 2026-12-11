@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 import { app } from '../config'
 import { RoomIcon } from '../icons'
@@ -10,6 +10,12 @@ export function Login({ onDone, needsPassword }: { onDone: () => void; needsPass
   const [showPassword, setShowPassword] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  // the sign-in screen never scrolls: it always fits the visible area, keyboard or not
+  useEffect(() => {
+    document.documentElement.classList.add('screen-locked')
+    return () => document.documentElement.classList.remove('screen-locked')
+  }, [])
 
   async function submit(e: FormEvent) {
     e.preventDefault()

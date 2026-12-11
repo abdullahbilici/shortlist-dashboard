@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { api, AuthError, getName } from './api'
 import { isStandalone, usePath } from './router'
 import { clearSavedSnapshot, loadSavedSnapshot, startSync } from './sync'
+import { trackVisualViewport } from './viewport'
 import { Dashboard } from './pages/Dashboard'
 import { RoomPage } from './pages/RoomPage'
 import { NeedPage } from './pages/NeedPage'
@@ -60,6 +61,7 @@ function App() {
 }
 
 if (isStandalone()) document.documentElement.classList.add('standalone')
+trackVisualViewport()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

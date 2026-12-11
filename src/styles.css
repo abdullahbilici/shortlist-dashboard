@@ -2094,3 +2094,55 @@ img.thumb.is-loaded { animation: img-in 0.2s ease-out; }
   img.thumb.is-loading,
   img.thumb.is-loaded { animation: none; }
 }
+
+/* ---------- keyboard and visible area (see src/viewport.ts) ---------- */
+
+html.screen-locked,
+html.screen-locked body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* sign-in: fixed to the visible area, content lifted a little above the middle;
+   with the keyboard up it centres in the space that is left */
+.login {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--vv-top, 0px);
+  height: var(--vv-height, 100dvh);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+  padding: calc(env(safe-area-inset-top) + 20px) 20px calc(env(safe-area-inset-bottom) + 14vh);
+  transition: padding-bottom 0.2s ease-out;
+}
+
+html.kb-open .login { padding-bottom: 20px; }
+
+/* bottom sheets sit on the keyboard and fit the space above it */
+.sheet-backdrop {
+  top: var(--vv-top, 0px);
+  bottom: auto;
+  height: var(--vv-height, 100%);
+}
+
+.sheet { max-height: calc(var(--vv-height, 100vh) - 24px - env(safe-area-inset-top)); }
+
+@media (min-width: 640px) {
+  .sheet { max-height: calc(var(--vv-height, 100vh) - 64px); }
+}
+
+html.kb-open .sheet-body { padding-bottom: 16px; }
+
+/* the comment box rides on top of the keyboard */
+.composer-wrap {
+  bottom: var(--kb, 0px);
+  transition: bottom 0.15s ease-out;
+}
+
+html.kb-open .composer-wrap { padding-bottom: 8px; }
