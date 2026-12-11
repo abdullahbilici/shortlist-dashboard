@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type TouchEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowUpRight, Trash2 } from 'lucide-react'
+import { ArrowUpRight, Trash2, type LucideIcon } from 'lucide-react'
 import { navigate } from '../router'
 
 type MenuTarget = {
   title: string
   href?: string
-  deleteLabel: string
-  onDelete: () => Promise<void>
+  /** Extra actions listed between "Aç" and delete. */
+  actions?: { label: string; icon: LucideIcon; onSelect: () => void }[]
+  /** Leave both out for a menu without delete. */
+  deleteLabel?: string
+  onDelete?: () => Promise<void>
 }
 
 type OpenMenu = MenuTarget & { x: number; y: number }
@@ -112,7 +115,7 @@ function Menu({ menu, onClose }: { menu: OpenMenu; onClose: () => void }) {
     if (!confirming) return setConfirming(true)
     setBusy(true)
     try {
-      await menu.onDelete()
+      await menu.onDelete?.()
       onClose()
     } catch (err) {
       alert((err as Error).message)
@@ -145,10 +148,27 @@ function Menu({ menu, onClose }: { menu: OpenMenu; onClose: () => void }) {
             Aç
           </button>
         )}
-        <button role="menuitem" className={`menu-item danger ${confirming ? 'armed' : ''}`} onClick={remove} disabled={busy}>
-          <Trash2 size={16} />
-          {confirming ? 'Evet, sil' : menu.deleteLabel}
-        </button>
+        {!confirming &&
+          menu.actions?.map((a) => (
+            <button
+              key={a.label}
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                onClose()
+                a.onSelect()
+              }}
+            >
+              <a.icon size={16} />
+              {a.label}
+            </button>
+          ))}
+        {menu.onDelete && (
+          <button role="menuitem" className={`menu-item danger ${confirming ? 'armed' : ''}`} onClick={remove} disabled={busy}>
+            <Trash2 size={16} />
+            {confirming ? 'Evet, sil' : menu.deleteLabel}
+          </button>
+        )}
         {confirming && <p className="menu-note">Bu işlem geri alınamaz.</p>}
       </div>
     </div>

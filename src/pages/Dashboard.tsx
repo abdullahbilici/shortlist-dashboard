@@ -1,16 +1,14 @@
 import { useState } from 'react'
+import { PlanGrid } from '../components/Plans'
 import { ArrowRight, Plus } from 'lucide-react'
-import { app } from '../config'
 import { api, useData, type Room } from '../api'
 import { ErrorBox, Loading, Progress, Sheet, TopBar } from '../components/ui'
 import { SimpleForm } from '../components/SimpleForm'
-import { formatPrice } from '../format'
-import { ITEM_STATUS, ROOM_ICONS, RoomIcon } from '../icons'
+import { ROOM_ICONS, RoomIcon } from '../icons'
 import { Link, navigate } from '../router'
 import { SortableItem, SortableList, useOrderedList } from '../components/Sortable'
 import { useContextMenu } from '../components/ContextMenu'
 import { ActivityBell } from '../components/ActivityPanel'
-import { TagSummary } from '../components/TagSummary'
 
 export function RoomEditor({ room, onClose, onSaved }: { room?: Room; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(room?.name ?? '')
@@ -83,13 +81,6 @@ export function Dashboard() {
     setRooms(next)
     await api('/rooms/order', { method: 'PUT', body: { ids: next.map((r) => r.id) } }).catch((e) => alert(e.message))
   }
-  const sum = (k: keyof Room) => rooms.reduce((s, r) => s + (Number(r[k]) || 0), 0)
-  const needs = sum('need_count')
-  const done = sum('done_count')
-  const chosenItems = sum('chosen_items')
-  const boughtItems = sum('bought_items')
-  const spent = sum('spent_total')
-  const planned = sum('planned_total')
 
   return (
     <>
@@ -99,33 +90,7 @@ export function Dashboard() {
         {!data && !error && <Loading />}
         {data && (
           <>
-            <section className="hero">
-              <p className="eyebrow">{app.headline}</p>
-              <h1 className="display">
-                {done} / {needs} <span className="display-sub">tamamlandı</span>
-              </h1>
-              <Progress value={done} total={needs} />
-              <dl className="stats">
-                <Link to="/urunler?durum=chosen" className="stat">
-                  <dt>{ITEM_STATUS.chosen.label}</dt>
-                  <dd>{chosenItems}</dd>
-                </Link>
-                <Link to="/urunler?durum=bought" className="stat">
-                  <dt>{ITEM_STATUS.bought.label}</dt>
-                  <dd>{boughtItems}</dd>
-                </Link>
-                <Link to="/urunler?durum=bought" className="stat">
-                  <dt>Harcanan</dt>
-                  <dd>{formatPrice(spent) || '₺0'}</dd>
-                </Link>
-                <Link to="/urunler?durum=chosen" className="stat">
-                  <dt>Alınacak</dt>
-                  <dd>{formatPrice(planned) || '₺0'}</dd>
-                </Link>
-              </dl>
-            </section>
-
-            <div className="section-head">
+            <div className="section-head first">
               <h2>Odalar</h2>
               <Link to="/urunler" className="section-link">
                 Tüm adaylar
@@ -171,7 +136,7 @@ export function Dashboard() {
                 </button>
               </div>
             </SortableList>
-            <TagSummary />
+            <PlanGrid />
           </>
         )}
       </main>
@@ -180,3 +145,4 @@ export function Dashboard() {
     </>
   )
 }
+

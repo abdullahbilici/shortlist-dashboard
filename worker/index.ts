@@ -12,7 +12,8 @@ type Ctx = { Bindings: Env }
 
 const SESSION_COOKIE = 'hd_session'
 const NEED_STATUSES = ['open', 'decided', 'done']
-const ITEM_STATUSES = ['candidate', 'favorite', 'chosen', 'rejected', 'bought']
+/** Statuses set on a candidate by hand; "chosen" is worked out from plans. */
+const MANUAL_ITEM_STATUSES = ['candidate', 'favorite', 'rejected', 'bought']
 
 const app = new Hono<Ctx>().basePath('/api')
 
@@ -91,7 +92,7 @@ app.get('/version', async (c) => c.json({ version: await currentVersion(c) }))
  */
 app.get('/snapshot', async (c) => {
   const db = c.env.DB
-  const [version, rooms, needs, items, posts, tags, needTags, activity] = await db.batch([
+  const [version, rooms, needs, items, posts, tags, needTags, activity, plans, planItemRows, itemNeeds] = await db.batch([
     db.prepare("SELECT value FROM meta WHERE key = 'version'"),
     db.prepare('SELECT * FROM rooms'),
     db.prepare('SELECT * FROM needs'),
@@ -100,6 +101,9 @@ app.get('/snapshot', async (c) => {
     db.prepare('SELECT * FROM tags'),
     db.prepare('SELECT * FROM need_tags'),
     db.prepare('SELECT * FROM activity ORDER BY created_at DESC LIMIT 100'),
+    db.prepare('SELECT * FROM plans ORDER BY sort, created_at'),
+    db.prepare('SELECT * FROM plan_items'),
+    db.prepare('SELECT * FROM item_needs'),
   ])
   return c.json({
     version: (version.results[0] as { value: number } | undefined)?.value ?? 0,
@@ -110,6 +114,9 @@ app.get('/snapshot', async (c) => {
     tags: tags.results,
     need_tags: needTags.results,
     activity: activity.results,
+    plans: plans.results,
+    plan_items: planItemRows.results,
+    item_needs: itemNeeds.results,
   })
 })
 
@@ -266,24 +273,203 @@ async function prunePhotos(c: Context<Ctx>, urls: string[]) {
 }
 
 /**
- * Keeps a need's status in line with its candidates: any bought → done, else any chosen → decided.
- * When neither is left, a need that was done/decided goes back to open.
+ * Keeps a need's stored status in line with its candidates: any bought → done; a done need with
+ * nothing bought any more goes back to open.
  */
+/** syncNeedStatus for every need a candidate covers (its own and the extra ones). */
+async function syncCoveredNeeds(c: Context<Ctx>, itemId: string, ownNeed: string, extra?: string[]) {
+  const { results } = await c.env.DB.prepare('SELECT need_id FROM item_needs WHERE item_id = ?')
+    .bind(itemId)
+    .all<{ need_id: string }>()
+  for (const n of new Set([ownNeed, ...(extra ?? []), ...results.map((r) => r.need_id)])) await syncNeedStatus(c, n)
+}
+
 async function syncNeedStatus(c: Context<Ctx>, needId: string) {
   const row = await c.env.DB.prepare(
     `SELECT n.title, n.status,
-       EXISTS (SELECT 1 FROM items WHERE need_id = n.id AND status = 'bought') AS has_bought,
-       EXISTS (SELECT 1 FROM items WHERE need_id = n.id AND status = 'chosen') AS has_chosen
+       EXISTS (SELECT 1 FROM items i WHERE ${covers('i', 'n.id')} AND i.status = 'bought') AS has_bought
      FROM needs n WHERE n.id = ?`,
   )
     .bind(needId)
-    .first<{ title: string; status: string; has_bought: number; has_chosen: number }>()
+    .first<{ title: string; status: string; has_bought: number }>()
   if (!row) return
-  const next = row.has_bought ? 'done' : row.has_chosen ? 'decided' : 'open'
+  // "decided" depends on the plan and is worked out when reading; only done/open is stored here
+  const next = row.has_bought ? 'done' : row.status === 'done' ? 'open' : row.status
   if (next === row.status) return
   await c.env.DB.prepare('UPDATE needs SET status = ?, updated_at = ? WHERE id = ?').bind(next, now(), needId).run()
   await log(c, { action: 'need_status', subject: row.title, detail: next, link: `/n/${needId}` })
 }
+
+// ---------- plans ----------
+
+const ITEM_COLUMNS =
+  'id, need_id, title, url, image_url, price, quantity, currency, store, notes, created_by, created_at, updated_at, sort'
+
+/**
+ * `items` with "chosen" worked out: a candidate is chosen when it is in any plan (unless bought or
+ * rejected). Nobody sets "chosen" by hand any more; `base_status` is what was set on the candidate.
+ */
+const PLAN_ITEMS = `(SELECT ${ITEM_COLUMNS}, status AS base_status,
+    CASE WHEN status IN ('bought', 'rejected') THEN status
+         WHEN EXISTS (SELECT 1 FROM plan_items pi WHERE pi.item_id = items.id) THEN 'chosen'
+         ELSE status END AS status
+  FROM items)`
+
+/**
+ * SQL condition: candidate `i` covers need `need` — it is listed under it, or it also covers it
+ * (a set covering the sofa, the table, the chairs).
+ */
+const covers = (i: string, need: string) =>
+  `(${i}.need_id = ${need} OR EXISTS (SELECT 1 FROM item_needs x WHERE x.item_id = ${i}.id AND x.need_id = ${need}))`
+
+/** `needs` with "decided" worked out: some plan has a candidate covering it (or someone set it by hand). */
+const PLAN_NEEDS = `(SELECT id, room_id, title, notes, sort, created_at, updated_at,
+    CASE WHEN status = 'done' THEN 'done'
+         WHEN EXISTS (SELECT 1 FROM items i JOIN plan_items pi ON pi.item_id = i.id
+                      WHERE ${covers('i', 'needs.id')} AND i.status != 'rejected') THEN 'decided'
+         ELSE status END AS status
+  FROM needs)`
+
+/** Candidate columns shown in lists (all candidates, a plan's candidates), with their need and room. */
+const LIST_ITEM_SELECT = `SELECT i.id, i.need_id, i.title, i.url, i.image_url, i.price, i.quantity, i.currency, i.store, i.status,
+            i.base_status, i.created_by, i.created_at, i.updated_at, i.sort,
+            n.title AS need_title, n.sort AS need_sort, r.id AS room_id, r.name AS room_name, r.icon AS room_icon,
+            r.sort AS room_sort,
+            (SELECT COUNT(*) FROM posts p WHERE p.item_id = i.id) AS post_count,
+            (SELECT json_group_array(c.title) FROM item_needs x JOIN needs c ON c.id = x.need_id
+               WHERE x.item_id = i.id) AS covers
+     FROM ${PLAN_ITEMS} i
+     JOIN needs n ON n.id = i.need_id
+     JOIN rooms r ON r.id = n.room_id`
+
+/** `covers` comes back from SQL as a JSON array string. */
+function withCovers<T extends { covers?: unknown }>(row: T): T & { covers: string[] } {
+  let covers: string[] = []
+  try {
+    covers = typeof row.covers === 'string' ? (JSON.parse(row.covers) as string[]) : []
+  } catch {
+    /* leave empty */
+  }
+  return { ...row, covers }
+}
+
+/** Needs a plan leaves open: not done, and no candidate for them in the plan (`p` is the plan). */
+const MISSING_NEEDS = `needs n WHERE n.status != 'done' AND NOT EXISTS (
+    SELECT 1 FROM plan_items pi JOIN items i ON i.id = pi.item_id
+    WHERE pi.plan_id = p.id AND ${covers('i', 'n.id')} AND i.status != 'rejected')`
+
+/** Plans with what each costs: everything in it, and the part already bought. */
+const PLAN_TOTALS = `
+       (SELECT COUNT(*) FROM ${MISSING_NEEDS}) AS missing_count,
+       (SELECT COUNT(*) FROM plan_items pi JOIN items i ON i.id = pi.item_id
+          WHERE pi.plan_id = p.id AND i.status != 'rejected') AS item_count,
+       (SELECT COUNT(*) FROM plan_items pi JOIN items i ON i.id = pi.item_id
+          WHERE pi.plan_id = p.id AND i.status = 'bought') AS bought_count,
+       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM plan_items pi JOIN items i ON i.id = pi.item_id
+          WHERE pi.plan_id = p.id AND i.status != 'rejected') AS total,
+       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM plan_items pi JOIN items i ON i.id = pi.item_id
+          WHERE pi.plan_id = p.id AND i.status = 'bought') AS spent_total`
+
+app.get('/plans', async (c) => {
+  const { results } = await c.env.DB.prepare(`SELECT p.*, ${PLAN_TOTALS} FROM plans p ORDER BY p.sort, p.created_at`).all()
+  return c.json({ plans: results })
+})
+
+/** One plan with its candidates (and their need and room), like the all-candidates list. */
+app.get('/plans/:id', async (c) => {
+  const id = c.req.param('id')
+  const plan = await c.env.DB.prepare(`SELECT p.*, ${PLAN_TOTALS} FROM plans p WHERE p.id = ?`).bind(id).first()
+  if (!plan) return c.json({ error: 'Plan bulunamadı' }, 404)
+  const { results } = await c.env.DB.prepare(
+    `${LIST_ITEM_SELECT}
+     WHERE i.id IN (SELECT item_id FROM plan_items WHERE plan_id = ?) AND i.status != 'rejected'
+     ORDER BY r.sort, r.created_at, n.sort, n.created_at, i.sort`,
+  )
+    .bind(id)
+    .all<{ need_id: string; covers?: unknown }>()
+  const missing = await c.env.DB.prepare(
+    `SELECT n.id, n.title, n.room_id, r.name AS room_name, r.icon AS room_icon,
+       (SELECT COUNT(*) FROM items x WHERE x.need_id = n.id AND x.status != 'rejected') AS item_count
+     FROM (SELECT id FROM plans WHERE id = ?) p, ${MISSING_NEEDS.replace('needs n', 'needs n JOIN rooms r ON r.id = n.room_id')}
+     ORDER BY r.sort, r.created_at, n.sort, n.created_at`,
+  )
+    .bind(id)
+    .all<{ id: string }>()
+  const tags = await tagsByNeed(c, [...new Set([...results.map((i) => i.need_id), ...missing.results.map((n) => n.id)])])
+  return c.json({
+    plan,
+    items: results.map((i) => ({ ...withCovers(i), tags: tags.get(i.need_id) ?? [] })),
+    missing: missing.results.map((n) => ({ ...n, tags: tags.get(n.id) ?? [] })),
+  })
+})
+
+/** A new plan, empty or as a copy of another one (`copy_from`). */
+app.post('/plans', async (c) => {
+  const b = await body(c)
+  const name = str(b.name, 80)
+  if (!name) return c.json({ error: 'İsim gerekli' }, 400)
+  const from = str(b.copy_from, 80)
+  const last = await c.env.DB.prepare('SELECT COALESCE(MAX(sort), -1) AS s FROM plans').first<{ s: number }>()
+  const t = now()
+  const plan = { id: newId(), name, sort: (last?.s ?? -1) + 1, created_at: t, updated_at: t }
+  const db = c.env.DB
+  await db.batch([
+    db.prepare('INSERT INTO plans (id, name, sort, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+      .bind(plan.id, plan.name, plan.sort, plan.created_at, plan.updated_at),
+    ...(from
+      ? [db.prepare('INSERT INTO plan_items (plan_id, item_id) SELECT ?, item_id FROM plan_items WHERE plan_id = ?').bind(plan.id, from)]
+      : []),
+  ])
+  return c.json({ plan })
+})
+
+app.patch('/plans/:id', async (c) => {
+  const b = await body(c)
+  const name = str(b.name, 80)
+  if (!name) return c.json({ error: 'İsim gerekli' }, 400)
+  await patch(c.env.DB, 'plans', c.req.param('id'), { name, updated_at: now() })
+  return c.json({ ok: true })
+})
+
+app.delete('/plans/:id', async (c) => {
+  const id = c.req.param('id')
+  const count = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM plans').first<{ n: number }>()
+  if ((count?.n ?? 0) <= 1) return c.json({ error: 'Son plan silinemez' }, 400)
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM plan_items WHERE plan_id = ?').bind(id),
+    c.env.DB.prepare('DELETE FROM plans WHERE id = ?').bind(id),
+  ])
+  return c.json({ ok: true })
+})
+
+/** Puts a candidate in exactly the given plans. */
+app.put('/items/:id/plans', async (c) => {
+  const id = c.req.param('id')
+  const b = await body(c)
+  if (!Array.isArray(b.plan_ids)) return c.json({ error: 'Geçersiz planlar' }, 400)
+  const ids = b.plan_ids.filter((v): v is string => typeof v === 'string').slice(0, 100)
+  const item = await c.env.DB.prepare('SELECT need_id, status FROM items WHERE id = ?')
+    .bind(id)
+    .first<{ need_id: string; status: string }>()
+  if (!item) return c.json({ error: 'Aday bulunamadı' }, 404)
+  const db = c.env.DB
+  await db.batch([
+    db.prepare('DELETE FROM plan_items WHERE item_id = ?').bind(id),
+    ...ids.map((p) => db.prepare('INSERT OR IGNORE INTO plan_items (plan_id, item_id) SELECT id, ? FROM plans WHERE id = ?').bind(id, p)),
+    // a rejected candidate that goes into a plan is back in the running
+    ...(ids.length && item.status === 'rejected'
+      ? [db.prepare("UPDATE items SET status = 'candidate', updated_at = ? WHERE id = ?").bind(now(), id)]
+      : []),
+  ])
+  return c.json({ ok: true })
+})
+
+app.delete('/plans/:id/items/:itemId', async (c) => {
+  await c.env.DB.prepare('DELETE FROM plan_items WHERE plan_id = ? AND item_id = ?')
+    .bind(c.req.param('id'), c.req.param('itemId'))
+    .run()
+  return c.json({ ok: true })
+})
 
 app.get('/activity', async (c) => {
   const limit = Math.min(Number(c.req.query('limit')) || 80, 200)
@@ -320,17 +506,19 @@ function cleanTag(v: unknown): string | null {
 
 /** All tags with per-tag progress and money: done/total needs, spent (bought) and planned (chosen). */
 app.get('/tags', async (c) => {
+  const items = PLAN_ITEMS
+  const needs = PLAN_NEEDS
   const { results } = await c.env.DB.prepare(
     `SELECT t.id, t.name,
        COUNT(n.id) AS need_count,
        SUM(CASE WHEN n.status = 'done' THEN 1 ELSE 0 END) AS done_count,
-       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM items i JOIN need_tags x ON x.need_id = i.need_id
+       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM ${items} i JOIN need_tags x ON x.need_id = i.need_id
           WHERE x.tag_id = t.id AND i.status = 'bought') AS spent_total,
-       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM items i JOIN need_tags x ON x.need_id = i.need_id
+       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM ${items} i JOIN need_tags x ON x.need_id = i.need_id
           WHERE x.tag_id = t.id AND i.status = 'chosen') AS planned_total
      FROM tags t
      JOIN need_tags nt ON nt.tag_id = t.id
-     JOIN needs n ON n.id = nt.need_id
+     JOIN ${needs} n ON n.id = nt.need_id
      GROUP BY t.id
      ORDER BY t.sort, t.name COLLATE NOCASE`,
   ).all()
@@ -339,8 +527,8 @@ app.get('/tags', async (c) => {
     `SELECT
        (SELECT COUNT(*) FROM needs) AS need_count,
        (SELECT COUNT(*) FROM needs WHERE status = 'done') AS done_count,
-       (SELECT COALESCE(SUM(price * quantity), 0) FROM items WHERE status = 'bought') AS spent_total,
-       (SELECT COALESCE(SUM(price * quantity), 0) FROM items WHERE status = 'chosen') AS planned_total`,
+       (SELECT COALESCE(SUM(price * quantity), 0) FROM ${items} x WHERE status = 'bought') AS spent_total,
+       (SELECT COALESCE(SUM(price * quantity), 0) FROM ${items} x WHERE status = 'chosen') AS planned_total`,
   ).first()
   return c.json({ tags: results, all })
 })
@@ -418,21 +606,23 @@ app.delete('/tags/:id', async (c) => {
 // ---------- rooms ----------
 
 app.get('/rooms', async (c) => {
+  const items = PLAN_ITEMS
+  const needs = PLAN_NEEDS
   const { results } = await c.env.DB.prepare(
     `SELECT r.*,
        (SELECT COUNT(*) FROM needs n WHERE n.room_id = r.id) AS need_count,
-       (SELECT COUNT(*) FROM needs n WHERE n.room_id = r.id AND n.status = 'done') AS done_count,
-       (SELECT COUNT(*) FROM needs n WHERE n.room_id = r.id AND n.status = 'decided') AS decided_count,
-       (SELECT COUNT(*) FROM items i JOIN needs n ON n.id = i.need_id WHERE n.room_id = r.id) AS item_count,
-       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM items i JOIN needs n ON n.id = i.need_id
+       (SELECT COUNT(*) FROM ${needs} n WHERE n.room_id = r.id AND n.status = 'done') AS done_count,
+       (SELECT COUNT(*) FROM ${needs} n WHERE n.room_id = r.id AND n.status = 'decided') AS decided_count,
+       (SELECT COUNT(*) FROM ${items} i JOIN needs n ON n.id = i.need_id WHERE n.room_id = r.id) AS item_count,
+       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM ${items} i JOIN needs n ON n.id = i.need_id
           WHERE n.room_id = r.id AND i.status IN ('chosen', 'bought')) AS chosen_total,
-       (SELECT COUNT(*) FROM items i JOIN needs n ON n.id = i.need_id
+       (SELECT COUNT(*) FROM ${items} i JOIN needs n ON n.id = i.need_id
           WHERE n.room_id = r.id AND i.status = 'chosen') AS chosen_items,
-       (SELECT COUNT(*) FROM items i JOIN needs n ON n.id = i.need_id
+       (SELECT COUNT(*) FROM ${items} i JOIN needs n ON n.id = i.need_id
           WHERE n.room_id = r.id AND i.status = 'bought') AS bought_items,
-       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM items i JOIN needs n ON n.id = i.need_id
+       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM ${items} i JOIN needs n ON n.id = i.need_id
           WHERE n.room_id = r.id AND i.status = 'chosen') AS planned_total,
-       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM items i JOIN needs n ON n.id = i.need_id
+       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM ${items} i JOIN needs n ON n.id = i.need_id
           WHERE n.room_id = r.id AND i.status = 'bought') AS spent_total
      FROM rooms r ORDER BY r.sort, r.created_at`,
   ).all()
@@ -460,11 +650,11 @@ app.get('/rooms/:id', async (c) => {
     c.env.DB.prepare(
       `SELECT n.*,
          (SELECT COUNT(*) FROM items i WHERE i.need_id = n.id AND i.status != 'rejected') AS item_count
-       FROM needs n WHERE n.room_id = ?
+       FROM ${PLAN_NEEDS} n WHERE n.room_id = ?
        ORDER BY n.sort, n.created_at`,
     ).bind(id),
     c.env.DB.prepare(
-      `SELECT i.id, i.need_id, i.title, i.image_url, i.status, i.price, i.quantity FROM items i
+      `SELECT i.id, i.need_id, i.title, i.image_url, i.status, i.price, i.quantity FROM ${PLAN_ITEMS} i
        JOIN needs n ON n.id = i.need_id
        WHERE n.room_id = ? AND i.status != 'rejected'
        ORDER BY CASE i.status WHEN 'bought' THEN 0 WHEN 'chosen' THEN 1 WHEN 'favorite' THEN 2 ELSE 3 END, i.created_at`,
@@ -545,6 +735,13 @@ app.delete('/rooms/:id', async (c) => {
     db.prepare(
       'DELETE FROM posts WHERE item_id IN (SELECT i.id FROM items i JOIN needs n ON n.id = i.need_id WHERE n.room_id = ?)',
     ).bind(id),
+    db.prepare(
+      'DELETE FROM plan_items WHERE item_id IN (SELECT i.id FROM items i JOIN needs n ON n.id = i.need_id WHERE n.room_id = ?)',
+    ).bind(id),
+    db.prepare(
+      `DELETE FROM item_needs WHERE need_id IN (SELECT id FROM needs WHERE room_id = ?1)
+         OR item_id IN (SELECT i.id FROM items i JOIN needs n ON n.id = i.need_id WHERE n.room_id = ?1)`,
+    ).bind(id),
     db.prepare('DELETE FROM items WHERE need_id IN (SELECT id FROM needs WHERE room_id = ?)').bind(id),
     db.prepare('DELETE FROM need_tags WHERE need_id IN (SELECT id FROM needs WHERE room_id = ?)').bind(id),
     db.prepare('DELETE FROM needs WHERE room_id = ?').bind(id),
@@ -603,18 +800,31 @@ app.post('/rooms/:id/needs', async (c) => {
 
 app.get('/needs/:id', async (c) => {
   const id = c.req.param('id')
-  const need = await c.env.DB.prepare('SELECT * FROM needs WHERE id = ?').bind(id).first<{ room_id: string }>()
+  const need = await c.env.DB.prepare(`SELECT * FROM ${PLAN_NEEDS} n WHERE id = ?`).bind(id).first<{ room_id: string }>()
   if (!need) return c.json({ error: 'İhtiyaç bulunamadı' }, 404)
   const [room, items] = await c.env.DB.batch([
     c.env.DB.prepare('SELECT id, name, icon FROM rooms WHERE id = ?').bind(need.room_id),
     c.env.DB.prepare(
       `SELECT i.*, (SELECT COUNT(*) FROM posts p WHERE p.item_id = i.id) AS post_count
-       FROM items i WHERE i.need_id = ?
+       FROM ${PLAN_ITEMS} i WHERE i.need_id = ?
        ORDER BY i.sort, i.created_at DESC`,
     ).bind(id),
   ])
   const tags = (await tagsByNeed(c, [id])).get(id) ?? []
-  return c.json({ need: { ...need, tags }, room: room.results[0], items: items.results })
+  // candidates listed elsewhere that also cover this need (sets, bundles)
+  const { results: coveredBy } = await c.env.DB.prepare(
+    `${LIST_ITEM_SELECT}
+     WHERE i.id IN (SELECT item_id FROM item_needs WHERE need_id = ?)
+     ORDER BY i.created_at DESC`,
+  )
+    .bind(id)
+    .all<{ covers?: unknown }>()
+  return c.json({
+    need: { ...need, tags },
+    room: room.results[0],
+    items: items.results,
+    covered_by: coveredBy.map(withCovers),
+  })
 })
 
 app.patch('/needs/:id', async (c) => {
@@ -645,6 +855,8 @@ app.delete('/needs/:id', async (c) => {
   const photos = await photosOf(c, 'SELECT id FROM items WHERE need_id = ?', id)
   await db.batch([
     db.prepare('DELETE FROM posts WHERE item_id IN (SELECT id FROM items WHERE need_id = ?)').bind(id),
+    db.prepare('DELETE FROM plan_items WHERE item_id IN (SELECT id FROM items WHERE need_id = ?)').bind(id),
+    db.prepare('DELETE FROM item_needs WHERE need_id = ?1 OR item_id IN (SELECT id FROM items WHERE need_id = ?1)').bind(id),
     db.prepare('DELETE FROM items WHERE need_id = ?').bind(id),
     db.prepare('DELETE FROM need_tags WHERE need_id = ?').bind(id),
     db.prepare('DELETE FROM needs WHERE id = ?').bind(id),
@@ -700,48 +912,83 @@ app.post('/needs/:id/items', async (c) => {
 
 app.get('/items', async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT i.id, i.need_id, i.title, i.url, i.image_url, i.price, i.quantity, i.currency, i.store, i.status,
-            i.created_by, i.created_at, i.updated_at, i.sort,
-            n.title AS need_title, n.sort AS need_sort, r.id AS room_id, r.name AS room_name, r.icon AS room_icon,
-            r.sort AS room_sort,
-            (SELECT COUNT(*) FROM posts p WHERE p.item_id = i.id) AS post_count
-     FROM items i
-     JOIN needs n ON n.id = i.need_id
-     JOIN rooms r ON r.id = n.room_id
+    `${LIST_ITEM_SELECT}
      ORDER BY i.created_at DESC`,
-  ).all<{ need_id: string }>()
+  ).all<{ need_id: string; covers?: unknown }>()
   const tags = await tagsByNeed(c)
-  return c.json({ items: results.map((i) => ({ ...i, tags: tags.get(i.need_id) ?? [] })) })
+  return c.json({ items: results.map((i) => ({ ...withCovers(i), tags: tags.get(i.need_id) ?? [] })) })
 })
 
 app.get('/items/:id', async (c) => {
   const id = c.req.param('id')
-  const item = await c.env.DB.prepare('SELECT * FROM items WHERE id = ?').bind(id).first<{ need_id: string }>()
+  const item = await c.env.DB.prepare(`SELECT * FROM ${PLAN_ITEMS} i WHERE id = ?`).bind(id).first<{ need_id: string }>()
   if (!item) return c.json({ error: 'Aday bulunamadı' }, 404)
   const need = await c.env.DB.prepare('SELECT id, title, room_id FROM needs WHERE id = ?')
     .bind(item.need_id)
     .first<{ room_id: string }>()
-  const [room, posts, siblings] = await c.env.DB.batch([
+  const [room, posts, siblings, plans, covered] = await c.env.DB.batch([
     c.env.DB.prepare('SELECT id, name, icon FROM rooms WHERE id = ?').bind(need?.room_id ?? ''),
     c.env.DB.prepare('SELECT * FROM posts WHERE item_id = ? ORDER BY created_at').bind(id),
     // the need's candidates (in its manual order) for previous/next navigation; the client re-sorts if needed
     c.env.DB.prepare(
-      'SELECT id, title, image_url, price, quantity, status, sort, created_at FROM items WHERE need_id = ? ORDER BY sort, created_at DESC',
+      `SELECT id, title, image_url, price, quantity, status, sort, created_at FROM ${PLAN_ITEMS} i
+       WHERE need_id = ? ORDER BY sort, created_at DESC`,
     ).bind(item.need_id),
+    c.env.DB.prepare('SELECT plan_id FROM plan_items WHERE item_id = ?').bind(id),
+    c.env.DB.prepare(
+      `SELECT n.id, n.title, r.id AS room_id, r.name AS room_name FROM item_needs x
+       JOIN needs n ON n.id = x.need_id JOIN rooms r ON r.id = n.room_id
+       WHERE x.item_id = ? ORDER BY r.sort, r.created_at, n.sort, n.created_at`,
+    ).bind(id),
   ])
-  return c.json({ item, need, room: room.results[0], posts: posts.results, siblings: siblings.results })
+  return c.json({
+    item,
+    need,
+    room: room.results[0],
+    posts: posts.results,
+    siblings: siblings.results,
+    plan_ids: (plans.results as { plan_id: string }[]).map((p) => p.plan_id),
+    covers: covered.results,
+  })
+})
+
+/** Sets the extra needs a candidate covers (besides the one it is listed under). */
+app.put('/items/:id/needs', async (c) => {
+  const id = c.req.param('id')
+  const b = await body(c)
+  if (!Array.isArray(b.need_ids)) return c.json({ error: 'Geçersiz ihtiyaçlar' }, 400)
+  const item = await c.env.DB.prepare('SELECT need_id FROM items WHERE id = ?').bind(id).first<{ need_id: string }>()
+  if (!item) return c.json({ error: 'Aday bulunamadı' }, 404)
+  const ids = [...new Set(b.need_ids.filter((v): v is string => typeof v === 'string' && v !== item.need_id))].slice(0, 100)
+  const { results: before } = await c.env.DB.prepare('SELECT need_id FROM item_needs WHERE item_id = ?')
+    .bind(id)
+    .all<{ need_id: string }>()
+  const db = c.env.DB
+  await db.batch([
+    db.prepare('DELETE FROM item_needs WHERE item_id = ?').bind(id),
+    ...ids.map((n) => db.prepare('INSERT OR IGNORE INTO item_needs (item_id, need_id) SELECT ?, id FROM needs WHERE id = ?').bind(id, n)),
+  ])
+  // a bought set completes the needs it now covers (and no longer the ones it stopped covering)
+  await syncCoveredNeeds(c, id, item.need_id, before.map((r) => r.need_id))
+  return c.json({ ok: true })
 })
 
 app.patch('/items/:id', async (c) => {
   const id = c.req.param('id')
   const b = await body(c)
   const old = await c.env.DB.prepare(
-    'SELECT i.title, i.status, i.image_url, i.need_id, n.title AS need_title FROM items i LEFT JOIN needs n ON n.id = i.need_id WHERE i.id = ?',
+    `SELECT i.title, i.status, i.image_url, i.need_id, n.title AS need_title,
+       (SELECT status FROM items WHERE id = i.id) AS stored_status
+     FROM ${PLAN_ITEMS} i LEFT JOIN needs n ON n.id = i.need_id WHERE i.id = ?`,
   )
     .bind(id)
-    .first<{ title: string; status: string; image_url: string; need_id: string; need_title: string | null }>()
+    .first<{ title: string; status: string; image_url: string; need_id: string; need_title: string | null; stored_status: string }>()
   if (!old) return c.json({ error: 'Aday bulunamadı' }, 404)
-  const status = str(b.status, 20)
+  const rawStatus = str(b.status, 20)
+  // "chosen" comes from being in a plan and cannot be set by hand
+  const status = rawStatus && MANUAL_ITEM_STATUSES.includes(rawStatus) ? rawStatus : undefined
+  // a rejected candidate leaves every plan
+  if (status === 'rejected') await c.env.DB.prepare('DELETE FROM plan_items WHERE item_id = ?').bind(id).run()
   await patch(c.env.DB, 'items', id, {
     title: str(b.title, 200) || undefined,
     url: httpUrl(b.url),
@@ -750,16 +997,16 @@ app.patch('/items/:id', async (c) => {
     quantity: quantity(b.quantity),
     store: str(b.store, 80),
     notes: str(b.notes, 5000),
-    status: status && ITEM_STATUSES.includes(status) ? status : undefined,
+    status,
     updated_at: now(),
   })
   // a replaced or removed uploaded photo is no longer needed
   const newImage = imageUrl(b.image_url)
   if (newImage !== undefined && newImage !== old.image_url) await prunePhotos(c, [old.image_url])
-  if (status && ITEM_STATUSES.includes(status) && status !== old.status) {
+  if (status && status !== old.stored_status) {
     const subject = str(b.title, 200) || old.title
     await log(c, { action: 'item_status', subject, context: old.need_title ?? '', detail: status, link: `/i/${id}` })
-    await syncNeedStatus(c, old.need_id)
+    await syncCoveredNeeds(c, id, old.need_id)
   }
   return c.json({ ok: true })
 })
@@ -771,14 +1018,19 @@ app.delete('/items/:id', async (c) => {
     .first<{ title: string; need_id: string }>()
   if (!item) return c.json({ ok: true })
   const photos = await photosOf(c, 'SELECT ?', id)
+  const { results: coveredRows } = await c.env.DB.prepare('SELECT need_id FROM item_needs WHERE item_id = ?')
+    .bind(id)
+    .all<{ need_id: string }>()
   await c.env.DB.batch([
     c.env.DB.prepare('DELETE FROM posts WHERE item_id = ?').bind(id),
+    c.env.DB.prepare('DELETE FROM plan_items WHERE item_id = ?').bind(id),
+    c.env.DB.prepare('DELETE FROM item_needs WHERE item_id = ?').bind(id),
     c.env.DB.prepare('DELETE FROM items WHERE id = ?').bind(id),
   ])
   await prunePhotos(c, photos)
   await unlink(c, [`/i/${id}`])
   await log(c, { action: 'deleted', subject: item.title, context: 'item' })
-  await syncNeedStatus(c, item.need_id)
+  for (const n of new Set([item.need_id, ...coveredRows.map((r) => r.need_id)])) await syncNeedStatus(c, n)
   return c.json({ ok: true })
 })
 

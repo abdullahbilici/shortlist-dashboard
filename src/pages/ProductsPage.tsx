@@ -12,7 +12,6 @@ import {
   ViewToggle,
   type SortKey,
 } from '../components/ItemViews'
-import { formatPrice, lineTotal } from '../format'
 import { ITEM_STATUS, RoomIcon } from '../icons'
 import { byTagOrder, matchesTag, TagFilter, useTagNames } from '../components/Tags'
 import { Link } from '../router'
@@ -103,19 +102,6 @@ export function ProductsPage() {
     return sortItems(filtered, sort)
   }, [all, filter, query, sort])
 
-  const total = visible.reduce((s, it) => s + (lineTotal(it) ?? 0), 0)
-
-  // summary for the selected tag, across all statuses (independent of the status tab)
-  const tagSummary = useMemo(() => {
-    if (!tag) return null
-    const sum = (status: string) => all.filter((it) => it.status === status).reduce((s, it) => s + (lineTotal(it) ?? 0), 0)
-    return {
-      chosen: counts.chosen ?? 0,
-      bought: counts.bought ?? 0,
-      spent: sum('bought'),
-      planned: sum('chosen'),
-    }
-  }, [tag, all, counts])
   const current = FILTERS.find((f) => f.key === filter)!
 
   const groups = useMemo(() => {
@@ -128,6 +114,12 @@ export function ProductsPage() {
     }
     return out
   }, [visible, sort])
+
+  // opening a candidate steps through exactly what this filtered, sorted list shows
+  const browse = useMemo(
+    () => ({ label: tag || (current.key === 'all' ? 'Tüm adaylar' : current.label), items: visible }),
+    [tag, current, visible],
+  )
 
   const itemMenu = (it: { id: string; title: string }) =>
     menu.trigger({
@@ -149,31 +141,7 @@ export function ProductsPage() {
         {data && (
           <>
             <h1 className="title">Tüm adaylar</h1>
-            <p className="subtitle tnum">
-              {visible.length} aday
-              {total > 0 && <> · toplam {formatPrice(total)}</>}
-            </p>
-
-            {tagSummary && (
-              <dl className="stats tag-stats">
-                <div className="stat">
-                  <dt>{ITEM_STATUS.chosen.label}</dt>
-                  <dd>{tagSummary.chosen}</dd>
-                </div>
-                <div className="stat">
-                  <dt>{ITEM_STATUS.bought.label}</dt>
-                  <dd>{tagSummary.bought}</dd>
-                </div>
-                <div className="stat">
-                  <dt>Harcanan</dt>
-                  <dd>{formatPrice(tagSummary.spent) || '₺0'}</dd>
-                </div>
-                <div className="stat">
-                  <dt>Alınacak</dt>
-                  <dd>{formatPrice(tagSummary.planned) || '₺0'}</dd>
-                </div>
-              </dl>
-            )}
+            <p className="subtitle tnum">{visible.length} aday</p>
 
             <nav ref={tabsRef} className="tabs" aria-label="Duruma göre">
               {FILTERS.map((f) => (
@@ -229,11 +197,11 @@ export function ProductsPage() {
                     <h2>{g.name}</h2>
                     <span className="count">{g.items.length}</span>
                   </Link>
-                  <ItemCollection items={g.items} view={view} showContext="need" menu={itemMenu} />
+                  <ItemCollection items={g.items} view={view} showContext="need" menu={itemMenu} browse={browse} />
                 </section>
               ))
             ) : (
-              <ItemCollection items={visible} view={view} showContext="full" menu={itemMenu} />
+              <ItemCollection items={visible} view={view} showContext="full" menu={itemMenu} browse={browse} />
             )}
           </>
         )}

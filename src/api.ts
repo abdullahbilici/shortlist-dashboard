@@ -20,6 +20,21 @@ export type Room = {
   spent_total?: number
 }
 
+export type Plan = {
+  id: string
+  name: string
+  sort: number
+  created_at: number
+  updated_at: number
+  /** Candidates in the plan and what they cost; spent_total is the part already bought. */
+  item_count?: number
+  bought_count?: number
+  /** Needs not done that have no candidate in the plan. */
+  missing_count?: number
+  total?: number
+  spent_total?: number
+}
+
 export type Need = {
   id: string
   room_id: string
@@ -55,6 +70,8 @@ export type Item = {
   store: string
   notes: string
   status: ItemStatus
+  /** The status set by hand; `status` reads "chosen" when the candidate is in a plan. */
+  base_status?: ItemStatus
   created_by: string
   created_at: number
   updated_at: number
@@ -71,6 +88,8 @@ export type ItemWithContext = Item & {
   room_icon: string
   room_sort: number
   tags: string[]
+  /** Titles of the other needs this candidate also covers. */
+  covers?: string[]
 }
 
 export type Post = {

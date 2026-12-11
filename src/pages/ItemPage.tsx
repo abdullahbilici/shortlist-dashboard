@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { ItemPlans } from '../components/Plans'
+import { CoveredNeeds, type CoveredNeed } from '../components/CoveredNeeds'
 import { ArrowUp, ArrowUpRight, ImagePlus, LoaderCircle, MessageCircle, X } from 'lucide-react'
 import { uploadPhoto, usePasteImage } from '../image'
 import { PhotoSource } from '../components/PhotoSource'
@@ -16,6 +18,10 @@ type Data = {
   room: Pick<Room, 'id' | 'name' | 'icon'>
   posts: Post[]
   siblings: Sibling[]
+  /** Plans this candidate is in. */
+  plan_ids?: string[]
+  /** Other needs it covers besides its own. */
+  covers?: CoveredNeed[]
 }
 
 function Composer({ itemId, onPosted }: { itemId: string; onPosted: () => Promise<void> }) {
@@ -158,6 +164,7 @@ export function ItemPage({ id }: { id: string }) {
                       {data.item.store && <span>{data.item.store}</span>}
                       {nav.total > 1 && nav.index >= 0 && (
                         <span className="sibling-count">
+                          {nav.label && <>{nav.label} · </>}
                           {nav.index + 1} / {nav.total}
                         </span>
                       )}
@@ -184,29 +191,42 @@ export function ItemPage({ id }: { id: string }) {
                       <ArrowUpRight size={17} strokeWidth={2.25} />
                     </a>
                   )}
-                  <div className="status-chips" role="radiogroup" aria-label="Durum">
-                    {ITEM_STATUS_ORDER.map((s) => {
-                      const Icon = ITEM_STATUS[s].icon
-                      return (
-                        <button
-                          key={s}
-                          role="radio"
-                          aria-checked={data.item.status === s}
-                          className={`chip chip-${s} ${data.item.status === s ? 'selected' : ''}`}
-                          onClick={() => setStatus(s)}
-                        >
-                          <Icon size={15} strokeWidth={2} />
-                          {ITEM_STATUS[s].label}
-                        </button>
-                      )
-                    })}
-                  </div>
                   {data.item.notes && <p className="notes">{data.item.notes}</p>}
-                  {data.item.created_by && (
-                    <p className="fineprint">
-                      {data.item.created_by} ekledi, {timeAgo(data.item.created_at)}
-                    </p>
-                  )}
+                  <dl className="item-facts">
+                    <div className="fact">
+                      <dt>Durum</dt>
+                      <dd className="fact-pills" role="radiogroup" aria-label="Durum">
+                        {ITEM_STATUS_ORDER.filter((st) => st !== 'chosen').map((st) => {
+                          const Icon = ITEM_STATUS[st].icon
+                          // "chosen" comes from plans; these show the status set by hand
+                          const on = (data.item.base_status ?? data.item.status) === st
+                          return (
+                            <button
+                              key={st}
+                              type="button"
+                              role="radio"
+                              aria-checked={on}
+                              className={`pill pill-${st} ${on ? 'on' : ''}`}
+                              onClick={() => setStatus(st)}
+                            >
+                              <Icon size={13} strokeWidth={2.25} />
+                              {ITEM_STATUS[st].label}
+                            </button>
+                          )
+                        })}
+                      </dd>
+                    </div>
+                    <ItemPlans itemId={id} planIds={data.plan_ids ?? []} onChange={reload} />
+                    <CoveredNeeds itemId={id} own={data.need} covers={data.covers ?? []} onChange={reload} />
+                    {data.item.created_by && (
+                      <div className="fact">
+                        <dt>Ekleyen</dt>
+                        <dd className="fact-text">
+                          {data.item.created_by}, {timeAgo(data.item.created_at)}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
                 </div>
               </section>
 

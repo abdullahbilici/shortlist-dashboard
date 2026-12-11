@@ -12,6 +12,12 @@ const STORAGE_KEY = 'hd_snapshot_v1'
 const POLL_MS = 10_000
 
 let version = -1
+/** The last snapshot, for screens that need all of it at once (e.g. picking from every need). */
+let latest: Snapshot | null = null
+
+export function currentSnapshot(): Snapshot | null {
+  return latest
+}
 let started = false
 let checking: Promise<void> | null = null
 
@@ -21,6 +27,7 @@ export function loadSavedSnapshot(): boolean {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return false
     const snap = JSON.parse(raw) as Snapshot
+    latest = snap
     seedCache(snap)
     version = snap.version
     return true
@@ -31,6 +38,7 @@ export function loadSavedSnapshot(): boolean {
 
 async function refresh() {
   const snap = await api<Snapshot>('/snapshot')
+  latest = snap
   seedCache(snap)
   version = snap.version
   try {

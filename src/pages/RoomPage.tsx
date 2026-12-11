@@ -3,7 +3,6 @@ import { Plus } from 'lucide-react'
 import { api, useData, type Item, type Need, type Room } from '../api'
 import { ErrorBox, Loading, Progress, Thumb, TopBar } from '../components/ui'
 import { InlineText } from '../components/InlineEdit'
-import { formatPrice, lineTotal } from '../format'
 import { NEED_STATUS, ROOM_ICONS, RoomIcon } from '../icons'
 import { Link } from '../router'
 import { SortableItem, SortableList, useOrderedList } from '../components/Sortable'
@@ -59,9 +58,6 @@ export function RoomPage({ id }: { id: string }) {
 
   const roomTags = byTagOrder([...new Set(needs.flatMap((n) => n.tags ?? []))], tagOrder)
   const shownNeeds = needs.filter((n) => matchesTag(n.tags, tagFilter))
-  const shownItems = shownNeeds.flatMap((n) => itemsByNeed.get(n.id) ?? [])
-  const priceOf = (status: string) =>
-    shownItems.filter((i) => i.status === status).reduce((s, i) => s + (lineTotal(i) ?? 0), 0)
 
   const needRow = (n: Need) => {
     const items = itemsByNeed.get(n.id) ?? []
@@ -160,20 +156,6 @@ export function RoomPage({ id }: { id: string }) {
               </div>
             )}
             <Progress value={done} total={data.needs.length} />
-            <dl className="stats room-stats">
-              <div className="stat">
-                <dt>Oda maliyeti</dt>
-                <dd className="tnum">{formatPrice(priceOf('bought') + priceOf('chosen')) || '₺0'}</dd>
-              </div>
-              <div className="stat">
-                <dt>Harcanan</dt>
-                <dd className="tnum">{formatPrice(priceOf('bought')) || '₺0'}</dd>
-              </div>
-              <div className="stat">
-                <dt>Alınacak</dt>
-                <dd className="tnum">{formatPrice(priceOf('chosen')) || '₺0'}</dd>
-              </div>
-            </dl>
             <InlineText
               multiline
               className="notes"

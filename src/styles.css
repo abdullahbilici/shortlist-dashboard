@@ -2153,5 +2153,137 @@ html.kb-open .composer-wrap { padding-bottom: 8px; }
 .login-card { margin-block: auto; flex-shrink: 0; }
 html.kb-open .login { padding-top: calc(env(safe-area-inset-top) + 12px); padding-bottom: 12px; }
 
-/* room page: cost of the room (bought + still to buy) right under the progress bar */
-.stats.room-stats { margin-top: 24px; }
+/* ---------- plans ---------- */
+
+
+.plan-total { font-size: var(--fs-lg); font-weight: 650; letter-spacing: -0.02em; margin-top: 2px; }
+.plan-stats { margin-top: 28px; }
+.plan-copy { margin-left: auto; align-self: center; gap: 6px; display: inline-flex; align-items: center; }
+.plan-toolbar { margin-top: 40px; justify-content: space-between; }
+.group-total { margin-left: auto; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+.field-label { font-size: var(--fs-sm); font-weight: 550; color: var(--text-2); }
+
+/* plan page: rooms fold open and shut */
+.group-toggle {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.group-toggle:hover h2 { color: var(--accent); }
+.group-chevron { color: var(--text-3); transition: transform 0.18s; flex-shrink: 0; }
+.plan-group.closed .group-chevron { transform: rotate(-90deg); }
+.plan-group.closed .group-head { margin-bottom: 0; }
+/* rooms sit closer together once folded (only between rooms, not before the missing needs) */
+.product-group.plan-group + .product-group.plan-group.closed,
+.product-group.plan-group.closed + .product-group.plan-group { margin-top: 28px; }
+
+/* dashboard starts straight with the rooms */
+.section-head.first { margin-top: 8px; }
+.plan-remaining { font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); margin-top: 2px; }
+
+/* plan page: needs the plan has no candidate for */
+.missing-needs { margin-top: 64px; }
+.missing-head h2 { font-size: var(--fs-lg); }
+.missing-room + .missing-room { margin-top: 24px; }
+.missing-room-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-3);
+  margin-bottom: 2px;
+}
+.missing-row { min-height: 56px; }
+
+.need-picker { display: grid; gap: 16px; }
+.need-picker-list { display: grid; gap: 20px; max-height: 55vh; overflow-y: auto; overscroll-behavior: contain; }
+.need-picker-room { display: grid; gap: 2px; }
+.need-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.need-pick:hover { background: var(--fill); }
+.need-pick-box {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1.5px var(--text-3);
+  color: var(--on-accent);
+  flex-shrink: 0;
+}
+.need-pick.on .need-pick-box { background: var(--accent); box-shadow: none; }
+
+/* candidate page: secondary details as a quiet label / value list under the status */
+.item-facts { display: grid; gap: 14px; margin: 32px 0 0; }
+.fact { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: baseline; gap: 12px; }
+.fact dt { font-size: var(--fs-sm); color: var(--text-3); }
+.fact dd { margin: 0; min-width: 0; }
+.fact-text { font-size: var(--fs-sm); color: var(--text-2); }
+
+.fact-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 550;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.pill:hover { color: var(--text); }
+.pill.on { background: var(--accent-soft, var(--fill)); color: var(--accent); }
+
+.fact-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; font-size: var(--fs-sm); }
+.fact-link { color: var(--text); font-weight: 550; }
+.fact-link:hover { color: var(--accent); }
+.fact-link-wrap { display: inline-flex; align-items: center; gap: 2px; }
+.fact-x,
+.fact-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.fact-x { width: 18px; height: 18px; justify-content: center; border-radius: 50%; opacity: 0; transition: opacity 0.12s; }
+.fact-link-wrap:hover .fact-x,
+.fact-x:focus-visible { opacity: 1; }
+@media (hover: none) { .fact-x { opacity: 1; } }
+.fact-x:hover { background: var(--line); color: var(--text); }
+.fact-add { font-weight: 550; }
+.fact-add:hover { color: var(--accent); }
+
+/* status pills: one choice; favorite and rejected keep their own colours */
+.pill-candidate.on { background: var(--fill); color: var(--text); }
+.pill-favorite.on { background: color-mix(in srgb, var(--love) 16%, transparent); color: var(--love); }
+.pill-rejected.on { background: var(--fill); color: var(--text); }
+.item-hero-info .item-facts { margin-top: 28px; }

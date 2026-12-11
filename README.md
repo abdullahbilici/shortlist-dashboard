@@ -39,11 +39,15 @@ protected by a single shared password, so it is meant for a team, a family or a 
 - **Photos.** Take or pick a photo, or paste one from the clipboard (Cmd/Ctrl+V on a computer, "Paste"
   from the menu on a phone). Photos are shrunk to ~1280 px WebP in the browser before upload
   (typically 50–150 KB) and removed again when nothing uses them.
-- **Statuses.** Candidates are *Aday* (considering), *Favori*, *Seçildi* (chosen), *Alındı* (bought) or
-  *Elendi* (ruled out). A need follows its candidates automatically: one bought → the need is done.
+- **Statuses.** Candidates are *Aday* (considering), *Favori*, *Alındı* (bought) or *Elendi* (ruled
+  out). A need follows its candidates automatically: one bought → the need is done.
+- **Plans.** A plan is one combination of candidates ("this sofa with that TV"). Make as many as you
+  like, copy one and swap a few things, and compare what each costs, what is already bought and which
+  needs it still leaves open. A candidate in any plan reads as *Seçildi* (chosen).
+- **Sets that cover several needs.** A candidate can cover more needs than the one it is listed under
+  (a furniture set: sofa, dining table, chairs). In a plan it fills all of them.
 - **Comments per candidate**, with link previews and photos.
 - **All candidates** in one place: filter by status, search, sort by price or group, list or grid.
-- **Totals.** Spent (bought) and still to buy (chosen), plus overall progress.
 - **Recent updates.** Who added, changed, commented or deleted what, with unread markers.
 - **Ordering.** Drag groups, needs and candidates into your own order.
 - **Phone friendly.** Bottom sheets you can swipe away, long-press menus, can be installed like an app.
@@ -141,11 +145,10 @@ you like and rebuild:
 | --- | --- | --- |
 | `VITE_APP_NAME` | `Liste` | Top bar, browser tab, name under the app icon on a phone |
 | `VITE_APP_TAGLINE` | `Alınacakları birlikte seçtiğimiz yer.` | Sign-in screen |
-| `VITE_APP_HEADLINE` | `İlerleme` | Label above the progress number |
 | `VITE_APP_ICON` | `package` | Logo; any group icon key (`package`, `laptop`, `tv`, `desk`, `shirt`…) |
 | `VITE_APP_THEME_COLOR` | `#2f5d4e` | Phone status bar colour for the installed app |
 
-The screenshots use `VITE_APP_NAME=Ofis`, `VITE_APP_HEADLINE=Ofis kurulumu`, `VITE_APP_ICON=laptop`.
+The screenshots use `VITE_APP_NAME=Ofis`, `VITE_APP_ICON=laptop`.
 The installed app's icon itself is `public/icon.svg` (plus the PNG versions next to it).
 
 **Default tag for new needs.** Set the Worker variable `DEFAULT_NEED_TAG` (for example `"must-have"`) and

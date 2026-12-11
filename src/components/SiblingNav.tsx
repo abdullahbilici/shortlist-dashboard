@@ -1,10 +1,18 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { prefetch, type Item } from '../api'
-import { navigate } from '../router'
+import { entryState, navigate } from '../router'
 import { sortItems, type SortKey } from './ItemViews'
 
 export type Sibling = Pick<Item, 'id' | 'title' | 'image_url' | 'price' | 'quantity' | 'status' | 'sort' | 'created_at'>
+
+/** The list a candidate was opened from (a plan, a filtered list), in the order it was shown. */
+export type BrowseList = { label: string; items: Pick<Item, 'id' | 'title' | 'image_url'>[] }
+
+/** Stored with the candidate's history entry when it is opened from a list. */
+export function browseState(list: BrowseList) {
+  return { browse: { label: list.label, items: list.items.map(({ id, title, image_url }) => ({ id, title, image_url })) } }
+}
 
 const NEED_SORTS: SortKey[] = ['manual', 'price_asc', 'price_desc', 'newest']
 
@@ -29,16 +37,23 @@ function isTyping(el: EventTarget | null) {
 const overlayOpen = () => !!document.querySelector('.sheet-backdrop, .menu-layer')
 
 /**
- * Previous/next candidate of the same need: side buttons on desktop, arrow keys, and a
- * horizontal swipe on `swipeArea` on touch screens. Moving between candidates replaces the
- * history entry, so "back" returns to the need page.
+ * Previous/next candidate: within the list the candidate was opened from (a plan, a filtered
+ * list), else within its need. Side buttons on desktop, arrow keys, and a horizontal swipe on
+ * `swipeArea` on touch screens; it wraps around at the ends. Moving between candidates replaces
+ * the history entry, so "back" returns to the list.
  */
 export function useSiblingNav(
   currentId: string,
   siblings: Sibling[] | undefined,
   swipeArea: RefObject<HTMLElement | null>,
 ) {
-  const ordered = useMemo(() => sortItems((siblings ?? []) as Item[], needSortPref()), [siblings])
+  const browse = entryState().browse as BrowseList | undefined
+  const fromList = browse?.items.some((s) => s.id === currentId) ? browse : undefined
+  const ordered = useMemo<Pick<Sibling, 'id' | 'title' | 'image_url'>[]>(
+    () => fromList?.items ?? sortItems((siblings ?? []) as Item[], needSortPref()),
+    // the list comes with the history entry and does not change while on this candidate
+    [siblings, !!fromList],
+  )
   const index = ordered.findIndex((s) => s.id === currentId)
   // wraps around: after the last candidate comes the first one again
   const n = ordered.length
@@ -133,7 +148,7 @@ export function useSiblingNav(
     }
   }, [swipeArea, ready])
 
-  return { prev, next, index, total: ordered.length, go }
+  return { prev, next, index, total: ordered.length, go, label: fromList?.label ?? '' }
 }
 
 /** Fixed chevron buttons at the screen edges (desktop only, see CSS). */
@@ -142,9 +157,9 @@ export function SiblingButtons({
   next,
   go,
 }: {
-  prev: Sibling | null
-  next: Sibling | null
-  go: (s: Sibling) => void
+  prev: Pick<Sibling, 'id' | 'title'> | null
+  next: Pick<Sibling, 'id' | 'title'> | null
+  go: (s: Pick<Sibling, 'id'>) => void
 }) {
   return (
     <>

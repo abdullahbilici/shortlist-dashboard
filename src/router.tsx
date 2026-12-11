@@ -6,9 +6,20 @@ function currentIndex(): number {
   return typeof idx === 'number' ? idx : 0
 }
 
-export function navigate(to: string, replace = false) {
-  if (replace) history.replaceState({ idx: currentIndex() }, '', to)
-  else history.pushState({ idx: currentIndex() + 1 }, '', to)
+/** Extra data kept with a history entry (e.g. the list a candidate was opened from). */
+export type EntryState = Record<string, unknown>
+
+export function entryState(): EntryState {
+  return (history.state as EntryState | null) ?? {}
+}
+
+/**
+ * Goes to `to`. `state` is stored with the new entry; replacing an entry keeps what the
+ * current one carries (so stepping between candidates keeps the list they came from).
+ */
+export function navigate(to: string, replace = false, state?: EntryState) {
+  if (replace) history.replaceState({ ...entryState(), ...state, idx: currentIndex() }, '', to)
+  else history.pushState({ ...state, idx: currentIndex() + 1 }, '', to)
   window.dispatchEvent(new PopStateEvent('popstate'))
   window.scrollTo(0, 0)
 }
@@ -37,14 +48,14 @@ export function isStandalone(): boolean {
   )
 }
 
-type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & { to: string }
+type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & { to: string; state?: EntryState }
 
-export function Link({ to, onClick, children, ...rest }: LinkProps) {
+export function Link({ to, state, onClick, children, ...rest }: LinkProps) {
   const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(e)
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
     e.preventDefault()
-    navigate(to)
+    navigate(to, false, state)
   }
   return (
     <a href={to} onClick={handleClick} {...rest}>

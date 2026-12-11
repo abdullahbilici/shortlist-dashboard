@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { browseState, type BrowseList } from './SiblingNav'
 import { ArrowUpDown, ArrowUpRight, Check, ChevronDown, LayoutGrid, List, MessageCircle } from 'lucide-react'
 import type { Item, ItemWithContext } from '../api'
 import { formatPrice, lineTotal } from '../format'
@@ -198,13 +199,20 @@ function contextOf(item: Item, mode?: ContextMode): string | null {
   if (!mode) return null
   const c = item as Partial<ItemWithContext>
   if (!c.need_title) return null
-  return mode === 'need' || !c.room_name ? c.need_title : `${c.room_name} · ${c.need_title}`
+  const base = mode === 'need' || !c.room_name ? c.need_title : `${c.room_name} · ${c.need_title}`
+  // a set covering other needs too: name the first ones
+  const extra = c.covers ?? []
+  if (!extra.length) return base
+  const shown = extra.slice(0, 2).join(', ')
+  return `${base} + ${shown}${extra.length > 2 ? ` +${extra.length - 2}` : ''}`
 }
 
-export function ItemCard({ item, showContext, menu }: { item: Item; showContext?: ContextMode; menu?: MenuTrigger }) {
+type ItemLinkProps = { item: Item; showContext?: ContextMode; menu?: MenuTrigger; browse?: BrowseList }
+
+export function ItemCard({ item, showContext, menu, browse }: ItemLinkProps) {
   const ctx = contextOf(item, showContext)
   return (
-    <Link to={`/i/${item.id}`} className={`item-card item-${item.status}`} {...(menu?.(item) ?? {})}>
+    <Link to={`/i/${item.id}`} state={browse && browseState(browse)} className={`item-card item-${item.status}`} {...(menu?.(item) ?? {})}>
       <div className="item-image">
         <Thumb src={item.image_url} alt={item.title} />
         <StatusBadge item={item} />
@@ -233,12 +241,12 @@ export function ItemCard({ item, showContext, menu }: { item: Item; showContext?
   )
 }
 
-export function ItemRow({ item, showContext, menu }: { item: Item; showContext?: ContextMode; menu?: MenuTrigger }) {
+export function ItemRow({ item, showContext, menu, browse }: ItemLinkProps) {
   const ctx = contextOf(item, showContext)
   const st = ITEM_STATUS[item.status]
   const Icon = st.icon
   return (
-    <Link to={`/i/${item.id}`} className={`item-row item-${item.status}`} {...(menu?.(item) ?? {})}>
+    <Link to={`/i/${item.id}`} state={browse && browseState(browse)} className={`item-row item-${item.status}`} {...(menu?.(item) ?? {})}>
       <Thumb src={item.image_url} alt="" className="item-row-thumb" />
       <span className="item-row-main">
         <span className="item-row-title">{item.title}</span>
@@ -267,25 +275,32 @@ export function ItemRow({ item, showContext, menu }: { item: Item; showContext?:
   )
 }
 
-/** Grid or list of items; drag-to-reorder when `onReorder` is given. */
+/**
+ * Grid or list of items; drag-to-reorder when `onReorder` is given. Opening one remembers
+ * `browse` (the whole list shown on the page, e.g. all groups of a plan) so the candidate page
+ * steps through it; without `browse`, through this collection's own items.
+ */
 export function ItemCollection<T extends Item>({
   items,
   view,
   showContext,
   menu,
   onReorder,
+  browse,
 }: {
   items: T[]
   view: ViewMode
   showContext?: ContextMode
   menu?: MenuTrigger
   onReorder?: (next: T[]) => void
+  browse?: BrowseList
 }) {
+  const list = browse ?? { label: '', items }
   const render = (it: T): ReactNode =>
     view === 'grid' ? (
-      <ItemCard item={it} showContext={showContext} menu={menu} />
+      <ItemCard item={it} showContext={showContext} menu={menu} browse={list} />
     ) : (
-      <ItemRow item={it} showContext={showContext} menu={menu} />
+      <ItemRow item={it} showContext={showContext} menu={menu} browse={list} />
     )
   const className = view === 'grid' ? 'item-grid' : 'item-list'
 
