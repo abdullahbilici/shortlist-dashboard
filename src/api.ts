@@ -49,6 +49,8 @@ export type Item = {
   url: string
   image_url: string
   price: number | null
+  /** How many you would buy; totals use price * quantity. */
+  quantity: number
   currency: string
   store: string
   notes: string

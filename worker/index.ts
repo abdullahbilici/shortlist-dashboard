@@ -79,6 +79,13 @@ function price(v: unknown): number | null | undefined {
   return undefined
 }
 
+/** Whole number of items, 1..999. */
+function quantity(v: unknown): number | undefined {
+  const n = typeof v === 'string' ? Number(v) : v
+  if (typeof n !== 'number' || !Number.isFinite(n)) return undefined
+  return Math.min(999, Math.max(1, Math.round(n)))
+}
+
 function httpUrl(v: unknown): string | undefined {
   const s = str(v, 2000)
   if (s === undefined || s === '') return s
@@ -266,9 +273,9 @@ app.get('/tags', async (c) => {
     `SELECT t.id, t.name,
        COUNT(n.id) AS need_count,
        SUM(CASE WHEN n.status = 'done' THEN 1 ELSE 0 END) AS done_count,
-       (SELECT COALESCE(SUM(i.price), 0) FROM items i JOIN need_tags x ON x.need_id = i.need_id
+       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM items i JOIN need_tags x ON x.need_id = i.need_id
           WHERE x.tag_id = t.id AND i.status = 'bought') AS spent_total,
-       (SELECT COALESCE(SUM(i.price), 0) FROM items i JOIN need_tags x ON x.need_id = i.need_id
+       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM items i JOIN need_tags x ON x.need_id = i.need_id
           WHERE x.tag_id = t.id AND i.status = 'chosen') AS planned_total
      FROM tags t
      JOIN need_tags nt ON nt.tag_id = t.id
@@ -281,8 +288,8 @@ app.get('/tags', async (c) => {
     `SELECT
        (SELECT COUNT(*) FROM needs) AS need_count,
        (SELECT COUNT(*) FROM needs WHERE status = 'done') AS done_count,
-       (SELECT COALESCE(SUM(price), 0) FROM items WHERE status = 'bought') AS spent_total,
-       (SELECT COALESCE(SUM(price), 0) FROM items WHERE status = 'chosen') AS planned_total`,
+       (SELECT COALESCE(SUM(price * quantity), 0) FROM items WHERE status = 'bought') AS spent_total,
+       (SELECT COALESCE(SUM(price * quantity), 0) FROM items WHERE status = 'chosen') AS planned_total`,
   ).first()
   return c.json({ tags: results, all })
 })
@@ -366,15 +373,15 @@ app.get('/rooms', async (c) => {
        (SELECT COUNT(*) FROM needs n WHERE n.room_id = r.id AND n.status = 'done') AS done_count,
        (SELECT COUNT(*) FROM needs n WHERE n.room_id = r.id AND n.status = 'decided') AS decided_count,
        (SELECT COUNT(*) FROM items i JOIN needs n ON n.id = i.need_id WHERE n.room_id = r.id) AS item_count,
-       (SELECT COALESCE(SUM(i.price), 0) FROM items i JOIN needs n ON n.id = i.need_id
+       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM items i JOIN needs n ON n.id = i.need_id
           WHERE n.room_id = r.id AND i.status IN ('chosen', 'bought')) AS chosen_total,
        (SELECT COUNT(*) FROM items i JOIN needs n ON n.id = i.need_id
           WHERE n.room_id = r.id AND i.status = 'chosen') AS chosen_items,
        (SELECT COUNT(*) FROM items i JOIN needs n ON n.id = i.need_id
           WHERE n.room_id = r.id AND i.status = 'bought') AS bought_items,
-       (SELECT COALESCE(SUM(i.price), 0) FROM items i JOIN needs n ON n.id = i.need_id
+       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM items i JOIN needs n ON n.id = i.need_id
           WHERE n.room_id = r.id AND i.status = 'chosen') AS planned_total,
-       (SELECT COALESCE(SUM(i.price), 0) FROM items i JOIN needs n ON n.id = i.need_id
+       (SELECT COALESCE(SUM(i.price * i.quantity), 0) FROM items i JOIN needs n ON n.id = i.need_id
           WHERE n.room_id = r.id AND i.status = 'bought') AS spent_total
      FROM rooms r ORDER BY r.sort, r.created_at`,
   ).all()
@@ -406,7 +413,7 @@ app.get('/rooms/:id', async (c) => {
        ORDER BY n.sort, n.created_at`,
     ).bind(id),
     c.env.DB.prepare(
-      `SELECT i.id, i.need_id, i.title, i.image_url, i.status, i.price FROM items i
+      `SELECT i.id, i.need_id, i.title, i.image_url, i.status, i.price, i.quantity FROM items i
        JOIN needs n ON n.id = i.need_id
        WHERE n.room_id = ? AND i.status != 'rejected'
        ORDER BY CASE i.status WHEN 'bought' THEN 0 WHEN 'chosen' THEN 1 WHEN 'favorite' THEN 2 ELSE 3 END, i.created_at`,
@@ -620,6 +627,7 @@ app.post('/needs/:id/items', async (c) => {
     url,
     image_url: imageUrl(b.image_url) ?? '',
     price: price(b.price) ?? null,
+    quantity: quantity(b.quantity) ?? 1,
     currency: str(b.currency, 8) || 'TRY',
     store: str(b.store, 80) || (url ? new URL(url).hostname.replace(/^www\./, '') : ''),
     notes: str(b.notes, 5000) ?? '',
@@ -630,8 +638,8 @@ app.post('/needs/:id/items', async (c) => {
     sort: (first?.s ?? 1) - 1,
   }
   await c.env.DB.prepare(
-    `INSERT INTO items (id, need_id, title, url, image_url, price, currency, store, notes, status, created_by, created_at, updated_at, sort)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO items (id, need_id, title, url, image_url, price, quantity, currency, store, notes, status, created_by, created_at, updated_at, sort)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(...Object.values(item))
     .run()
@@ -641,7 +649,7 @@ app.post('/needs/:id/items', async (c) => {
 
 app.get('/items', async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT i.id, i.need_id, i.title, i.url, i.image_url, i.price, i.currency, i.store, i.status,
+    `SELECT i.id, i.need_id, i.title, i.url, i.image_url, i.price, i.quantity, i.currency, i.store, i.status,
             i.created_by, i.created_at, i.updated_at, i.sort,
             n.title AS need_title, n.sort AS need_sort, r.id AS room_id, r.name AS room_name, r.icon AS room_icon,
             r.sort AS room_sort,
@@ -684,6 +692,7 @@ app.patch('/items/:id', async (c) => {
     url: httpUrl(b.url),
     image_url: imageUrl(b.image_url),
     price: price(b.price),
+    quantity: quantity(b.quantity),
     store: str(b.store, 80),
     notes: str(b.notes, 5000),
     status: status && ITEM_STATUSES.includes(status) ? status : undefined,

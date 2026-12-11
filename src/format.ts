@@ -30,3 +30,9 @@ export function hostOf(url: string): string {
     return url
   }
 }
+
+/** What a candidate costs in total (unit price times quantity), or null without a price. */
+export function lineTotal(item: { price: number | null; quantity?: number }): number | null {
+  if (item.price == null) return null
+  return item.price * Math.max(1, item.quantity ?? 1)
+}

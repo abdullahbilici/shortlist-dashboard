@@ -1990,3 +1990,48 @@ button.section-link { border: 0; background: transparent; padding: 0; cursor: po
 /* the fixed "Hepsi" row lines up with the draggable tag rows below it */
 .tag-row.fixed { padding-right: 40px; }
 .tag-row.fixed .list-title { font-weight: 650; }
+
+/* ---------- quantity ---------- */
+
+.stepper {
+  display: flex;
+  align-items: center;
+  height: 46px;
+  border-radius: var(--r);
+  background: var(--fill);
+}
+
+.stepper button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  flex-shrink: 0;
+}
+
+.stepper button:disabled { opacity: 0.3; }
+.stepper button:hover:not(:disabled) { color: var(--text); }
+
+.stepper input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  background: transparent;
+  text-align: center;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.stepper input:focus { box-shadow: none; background: transparent; }
+.stepper:focus-within { box-shadow: 0 0 0 2px var(--accent); background: var(--surface); }
+
+.item-qty { font-size: var(--fs-xs); color: var(--text-3); }
+
+.item-row-price { display: grid; justify-items: end; gap: 1px; }
+.item-row-price small { font-size: var(--fs-xs); font-weight: 500; color: var(--text-3); }
+
+.item-hero-qty { margin: -16px 0 24px; font-size: var(--fs-sm); color: var(--text-3); }

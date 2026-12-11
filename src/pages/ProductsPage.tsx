@@ -12,7 +12,7 @@ import {
   ViewToggle,
   type SortKey,
 } from '../components/ItemViews'
-import { formatPrice } from '../format'
+import { formatPrice, lineTotal } from '../format'
 import { ITEM_STATUS, RoomIcon } from '../icons'
 import { byTagOrder, matchesTag, TagFilter, useTagNames } from '../components/Tags'
 import { Link } from '../router'
@@ -103,12 +103,12 @@ export function ProductsPage() {
     return sortItems(filtered, sort)
   }, [all, filter, query, sort])
 
-  const total = visible.reduce((s, it) => s + (it.price ?? 0), 0)
+  const total = visible.reduce((s, it) => s + (lineTotal(it) ?? 0), 0)
 
   // summary for the selected tag, across all statuses (independent of the status tab)
   const tagSummary = useMemo(() => {
     if (!tag) return null
-    const sum = (status: string) => all.filter((it) => it.status === status).reduce((s, it) => s + (it.price ?? 0), 0)
+    const sum = (status: string) => all.filter((it) => it.status === status).reduce((s, it) => s + (lineTotal(it) ?? 0), 0)
     return {
       chosen: counts.chosen ?? 0,
       bought: counts.bought ?? 0,

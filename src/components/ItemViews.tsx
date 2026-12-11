@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpDown, ArrowUpRight, Check, ChevronDown, LayoutGrid, List, MessageCircle } from 'lucide-react'
 import type { Item, ItemWithContext } from '../api'
-import { formatPrice } from '../format'
+import { formatPrice, lineTotal } from '../format'
 import { ITEM_STATUS } from '../icons'
 import { Link } from '../router'
 import { SortableItem, SortableList } from './Sortable'
@@ -53,7 +53,10 @@ const SORT_SHORT: Record<SortKey, string> = {
 export function sortItems<T extends Item>(items: T[], key: SortKey): T[] {
   const list = [...items]
   // items without a price always go last, whatever the direction
-  const price = (i: T, dir: 1 | -1) => (i.price == null ? Infinity : i.price * dir)
+  const price = (i: T, dir: 1 | -1) => {
+    const total = lineTotal(i)
+    return total == null ? Infinity : total * dir
+  }
   switch (key) {
     case 'newest':
       return list.sort((a, b) => b.created_at - a.created_at)
@@ -210,7 +213,12 @@ export function ItemCard({ item, showContext, menu }: { item: Item; showContext?
       <div className="item-body">
         {ctx && <span className="item-context">{ctx}</span>}
         <span className="item-title">{item.title}</span>
-        <span className="item-price">{formatPrice(item.price, item.currency) || 'Fiyat yok'}</span>
+        <span className="item-price">{formatPrice(lineTotal(item), item.currency) || 'Fiyat yok'}</span>
+        {item.quantity > 1 && (
+          <span className="item-qty tnum">
+            {item.quantity} adet{item.price != null && <> × {formatPrice(item.price, item.currency)}</>}
+          </span>
+        )}
         <span className="item-foot">
           <span className="item-store">{item.store}</span>
           {!!item.post_count && (
@@ -250,7 +258,10 @@ export function ItemRow({ item, showContext, menu }: { item: Item; showContext?:
           )}
         </span>
       </span>
-      <span className="item-row-price">{formatPrice(item.price, item.currency)}</span>
+      <span className="item-row-price">
+        {formatPrice(lineTotal(item), item.currency)}
+        {item.quantity > 1 && <small className="tnum">{item.quantity} adet</small>}
+      </span>
       <StoreButton item={item} />
     </Link>
   )

@@ -3,14 +3,14 @@ import { Plus } from 'lucide-react'
 import { api, useData, type Item, type Need, type Room } from '../api'
 import { ErrorBox, Loading, Progress, Thumb, TopBar } from '../components/ui'
 import { InlineText } from '../components/InlineEdit'
-import { formatPrice } from '../format'
+import { formatPrice, lineTotal } from '../format'
 import { NEED_STATUS, ROOM_ICONS, RoomIcon } from '../icons'
 import { Link } from '../router'
 import { SortableItem, SortableList, useOrderedList } from '../components/Sortable'
 import { useContextMenu } from '../components/ContextMenu'
 import { byTagOrder, matchesTag, TagChips, TagFilter, useTagNames } from '../components/Tags'
 
-type RoomItem = Pick<Item, 'id' | 'need_id' | 'title' | 'image_url' | 'status' | 'price'>
+type RoomItem = Pick<Item, 'id' | 'need_id' | 'title' | 'image_url' | 'status' | 'price' | 'quantity'>
 
 export function RoomPage({ id }: { id: string }) {
   const { data, error, reload } = useData<{ room: Room; needs: Need[]; items: RoomItem[] }>(`/rooms/${id}`)
@@ -61,7 +61,7 @@ export function RoomPage({ id }: { id: string }) {
   const shownNeeds = needs.filter((n) => matchesTag(n.tags, tagFilter))
   const shownItems = shownNeeds.flatMap((n) => itemsByNeed.get(n.id) ?? [])
   const priceOf = (status: string) =>
-    shownItems.filter((i) => i.status === status).reduce((s, i) => s + (i.price ?? 0), 0)
+    shownItems.filter((i) => i.status === status).reduce((s, i) => s + (lineTotal(i) ?? 0), 0)
 
   const needRow = (n: Need) => {
     const items = itemsByNeed.get(n.id) ?? []

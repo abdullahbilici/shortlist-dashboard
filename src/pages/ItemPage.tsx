@@ -5,7 +5,7 @@ import { PhotoSource } from '../components/PhotoSource'
 import { api, getName, useData, type Item, type ItemStatus, type Need, type Post, type Room } from '../api'
 import { ConfirmButton, ErrorBox, Linkify, Loading, Sheet, Thumb, TopBar } from '../components/ui'
 import { draftFrom, draftToBody, ItemForm } from '../components/ItemForm'
-import { formatPrice, hostOf, timeAgo } from '../format'
+import { formatPrice, hostOf, lineTotal, timeAgo } from '../format'
 import { ITEM_STATUS, ITEM_STATUS_ORDER } from '../icons'
 import { navigate } from '../router'
 
@@ -145,7 +145,13 @@ export function ItemPage({ id }: { id: string }) {
               <div className="item-hero-info">
                 {data.item.store && <p className="eyebrow">{data.item.store}</p>}
                 <h1 className="title">{data.item.title}</h1>
-                <p className="item-hero-price">{formatPrice(data.item.price, data.item.currency) || 'Fiyat yok'}</p>
+                <p className="item-hero-price">{formatPrice(lineTotal(data.item), data.item.currency) || 'Fiyat yok'}</p>
+                {data.item.quantity > 1 && (
+                  <p className="item-hero-qty tnum">
+                    {data.item.quantity} adet
+                    {data.item.price != null && <> × {formatPrice(data.item.price, data.item.currency)}</>}
+                  </p>
+                )}
                 {data.item.url && (
                   <a className="btn primary store-button" href={data.item.url} target="_blank" rel="noopener noreferrer">
                     {data.item.store ? `${data.item.store} sayfasını aç` : 'Mağaza sayfasını aç'}

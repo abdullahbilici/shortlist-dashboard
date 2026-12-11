@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState, type FormEvent } from 'react'
-import { Camera, LoaderCircle } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Camera, LoaderCircle, Minus, Plus } from 'lucide-react'
 import { api, type Item, type Preview } from '../api'
 import { uploadPhoto, usePasteImage } from '../image'
 import { PhotoSource } from './PhotoSource'
@@ -46,10 +46,36 @@ export function PhotoPicker({ value, onChange }: { value: string; onChange: (url
   )
 }
 
+/** − [n] + control for a whole number between 1 and 999. */
+function QuantityStepper({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const [text, setText] = useState(String(value))
+  useEffect(() => setText(String(value)), [value])
+  const commit = (n: number) => onChange(Math.min(999, Math.max(1, Math.round(n) || 1)))
+  return (
+    <span className="stepper">
+      <button type="button" onClick={() => commit(value - 1)} disabled={value <= 1} aria-label="Azalt">
+        <Minus size={16} />
+      </button>
+      <input
+        inputMode="numeric"
+        value={text}
+        aria-label="Adet"
+        onChange={(e) => setText(e.target.value.replace(/[^0-9]/g, ''))}
+        onBlur={() => commit(Number(text))}
+        onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), commit(Number(text)))}
+      />
+      <button type="button" onClick={() => commit(value + 1)} disabled={value >= 999} aria-label="Artır">
+        <Plus size={16} />
+      </button>
+    </span>
+  )
+}
+
 export type ItemDraft = {
   url: string
   title: string
   price: string
+  quantity: number
   image_url: string
   store: string
   notes: string
@@ -60,6 +86,7 @@ export function draftFrom(item?: Item): ItemDraft {
     url: item?.url ?? '',
     title: item?.title ?? '',
     price: item?.price != null ? String(item.price) : '',
+    quantity: item?.quantity ?? 1,
     image_url: item?.image_url ?? '',
     store: item?.store ?? '',
     notes: item?.notes ?? '',
@@ -151,14 +178,18 @@ export function ItemForm({
           </label>
           <div className="row">
             <label className="field">
-              <span>Fiyat (₺)</span>
+              <span>{d.quantity > 1 ? 'Birim fiyat (₺)' : 'Fiyat (₺)'}</span>
               <input inputMode="decimal" value={d.price} onChange={(e) => set('price')(e.target.value)} placeholder="0" />
             </label>
-            <label className="field">
-              <span>Mağaza</span>
-              <input value={d.store} onChange={(e) => set('store')(e.target.value)} placeholder="ör. IKEA" />
-            </label>
+            <div className="field">
+              <span>Adet</span>
+              <QuantityStepper value={d.quantity} onChange={(quantity) => setD((prev) => ({ ...prev, quantity }))} />
+            </div>
           </div>
+          <label className="field">
+            <span>Mağaza</span>
+            <input value={d.store} onChange={(e) => set('store')(e.target.value)} placeholder="ör. IKEA" />
+          </label>
         </div>
       </div>
 
@@ -196,6 +227,7 @@ export function draftToBody(d: ItemDraft) {
     url: d.url.trim(),
     title: d.title.trim(),
     price: d.price.trim() === '' ? null : d.price.trim(),
+    quantity: d.quantity,
     image_url: d.image_url.trim(),
     store: d.store.trim(),
     notes: d.notes,
