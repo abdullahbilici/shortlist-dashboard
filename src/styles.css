@@ -2069,3 +2069,28 @@ button.section-link { border: 0; background: transparent; padding: 0; cursor: po
 @media (hover: hover) and (pointer: fine) and (min-width: 1180px) {
   .sibling-nav { display: grid; }
 }
+
+/* ---------- image loading ---------- */
+
+/* a soft shimmer behind the image until it has loaded, then a quick fade-in */
+img.thumb.is-loading {
+  color: transparent; /* hide alt text while loading */
+  background: linear-gradient(100deg, var(--fill) 30%, var(--surface) 50%, var(--fill) 70%) 0 0 / 300% 100%;
+  animation: shimmer 1.1s ease-in-out infinite;
+}
+
+img.thumb.is-loaded { animation: img-in 0.2s ease-out; }
+
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+
+@keyframes img-in {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  img.thumb.is-loading,
+  img.thumb.is-loaded { animation: none; }
+}

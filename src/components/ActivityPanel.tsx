@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Bell } from 'lucide-react'
-import { api, getName, type Activity, type ItemStatus, type NeedStatus } from '../api'
+import { api, DATA_CHANGED, getName, type Activity, type ItemStatus, type NeedStatus } from '../api'
 import { timeAgo } from '../format'
 import { ITEM_STATUS, NEED_STATUS } from '../icons'
 import { navigate } from '../router'
@@ -92,9 +92,11 @@ export function ActivityBell() {
     load()
     const onVisible = () => document.visibilityState === 'visible' && load()
     document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener(DATA_CHANGED, load)
     const timer = window.setInterval(() => document.visibilityState === 'visible' && load(), REFRESH_MS)
     return () => {
       document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener(DATA_CHANGED, load)
       clearInterval(timer)
     }
   }, [load])

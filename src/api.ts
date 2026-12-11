@@ -114,6 +114,14 @@ export type Activity = {
   created_at: number
 }
 
+const writeListeners = new Set<() => void>()
+
+/** Called after every successful change we make (POST/PUT/PATCH/DELETE). */
+export function onWrite(fn: () => void) {
+  writeListeners.add(fn)
+  return () => writeListeners.delete(fn)
+}
+
 export class AuthError extends Error {}
 
 export async function api<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
@@ -132,6 +140,7 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
   }
   const data = (await res.json().catch(() => ({}))) as { error?: string }
   if (!res.ok) throw new Error(data.error || `İstek başarısız (${res.status})`)
+  if ((opts.method ?? 'GET') !== 'GET') writeListeners.forEach((fn) => fn())
   return data as T
 }
 
@@ -141,6 +150,14 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
  */
 const cache = new Map<string, unknown>()
 const inflight = new Map<string, Promise<unknown>>()
+
+/** Puts a ready-made response into the cache (used when building screens from the snapshot). */
+export function setCached(path: string, data: unknown) {
+  cache.set(path, data)
+}
+
+/** Fired when fresh data arrived from the server (another device changed something). */
+export const DATA_CHANGED = 'hd:data-changed'
 
 /** Loads `path` into the cache ahead of time (e.g. the next candidate), without rendering anything. */
 export function prefetch(path: string) {
@@ -174,11 +191,16 @@ export function useData<T>(path: string) {
     reload()
   }, [path, reload])
 
+  // something changed on the server: show the rebuilt copy at once, then confirm with a fetch
   useEffect(() => {
-    const onVisible = () => document.visibilityState === 'visible' && reload()
-    document.addEventListener('visibilitychange', onVisible)
-    return () => document.removeEventListener('visibilitychange', onVisible)
-  }, [reload])
+    const onChanged = () => {
+      const cached = cache.get(path) as T | undefined
+      if (cached) setData(cached)
+      reload()
+    }
+    window.addEventListener(DATA_CHANGED, onChanged)
+    return () => window.removeEventListener(DATA_CHANGED, onChanged)
+  }, [path, reload])
 
   return { data, error, reload }
 }

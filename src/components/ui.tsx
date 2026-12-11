@@ -168,9 +168,21 @@ export function TopBar({
   )
 }
 
+/** True when the browser already has this image decoded or cached, so it can show without a fade. */
+function isCached(src: string): boolean {
+  if (!src) return false
+  const probe = new Image()
+  probe.src = src
+  return probe.complete && probe.naturalWidth > 0
+}
+
 export function Thumb({ src, alt, className = '' }: { src: string; alt: string; className?: string }) {
   const [broken, setBroken] = useState(false)
-  useEffect(() => setBroken(false), [src])
+  const [state, setState] = useState<'cached' | 'loading' | 'loaded'>(() => (isCached(src) ? 'cached' : 'loading'))
+  useEffect(() => {
+    setBroken(false)
+    setState(isCached(src) ? 'cached' : 'loading')
+  }, [src])
   if (!src || broken) {
     return (
       <div className={`thumb thumb-empty ${className}`} aria-hidden>
@@ -180,11 +192,12 @@ export function Thumb({ src, alt, className = '' }: { src: string; alt: string; 
   }
   return (
     <img
-      className={`thumb ${className}`}
+      className={`thumb ${state === 'loading' ? 'is-loading' : state === 'loaded' ? 'is-loaded' : ''} ${className}`}
       src={src}
       alt={alt}
       loading="lazy"
       referrerPolicy="no-referrer"
+      onLoad={() => setState((s) => (s === 'loading' ? 'loaded' : s))}
       onError={() => setBroken(true)}
     />
   )

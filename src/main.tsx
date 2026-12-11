@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, AuthError, getName } from './api'
 import { isStandalone, usePath } from './router'
+import { clearSavedSnapshot, loadSavedSnapshot, startSync } from './sync'
 import { Dashboard } from './pages/Dashboard'
 import { RoomPage } from './pages/RoomPage'
 import { NeedPage } from './pages/NeedPage'
@@ -23,15 +24,22 @@ function Routes() {
   return <Dashboard />
 }
 
+// Show the copy saved on this device right away; the server is asked in the background.
+const hadSavedData = loadSavedSnapshot()
+
 function App() {
-  const [auth, setAuth] = useState<AuthState>('checking')
+  // with saved data and a name, start signed in and let the background check correct us
+  const [auth, setAuth] = useState<AuthState>(hadSavedData && getName() ? 'in' : 'checking')
 
   async function check() {
     try {
       await api('/me')
       setAuth(getName() ? 'in' : 'needs-name')
     } catch (e) {
-      setAuth(e instanceof AuthError ? 'needs-password' : 'in')
+      if (e instanceof AuthError) {
+        clearSavedSnapshot()
+        setAuth('needs-password')
+      } else setAuth((a) => (a === 'checking' ? 'in' : a))
     }
   }
 
@@ -41,6 +49,10 @@ function App() {
     window.addEventListener('hd:unauthorized', onUnauthorized)
     return () => window.removeEventListener('hd:unauthorized', onUnauthorized)
   }, [])
+
+  useEffect(() => {
+    if (auth === 'in') startSync()
+  }, [auth])
 
   if (auth === 'checking') return <Loading />
   if (auth !== 'in') return <Login needsPassword={auth === 'needs-password'} onDone={() => setAuth('in')} />

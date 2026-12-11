@@ -62,6 +62,57 @@ app.use('*', async (c, next) => {
 
 app.get('/me', (c) => c.json({ ok: true }))
 
+// ---------- sync ----------
+
+/** Writes that do not change what any screen shows (uploads, link previews) don't bump the version. */
+const NO_VERSION_BUMP = ['/api/login', '/api/preview', '/api/images']
+
+/** Bumps the data version after every successful write, so clients know to refresh. */
+app.use('*', async (c, next) => {
+  await next()
+  if (c.req.method === 'GET' || c.res.status >= 400) return
+  if (NO_VERSION_BUMP.some((p) => c.req.path.startsWith(p))) return
+  await c.env.DB.prepare("UPDATE meta SET value = value + 1 WHERE key = 'version'")
+    .run()
+    .catch((err) => console.error('version bump failed', err))
+})
+
+async function currentVersion(c: Context<Ctx>): Promise<number> {
+  const row = await c.env.DB.prepare("SELECT value FROM meta WHERE key = 'version'").first<{ value: number }>()
+  return row?.value ?? 0
+}
+
+/** A few bytes the client polls to learn whether anything changed. */
+app.get('/version', async (c) => c.json({ version: await currentVersion(c) }))
+
+/**
+ * Everything in one go (a few small tables): the client builds every screen from it, keeps it on
+ * the device and shows it instantly, then refreshes when /version changes.
+ */
+app.get('/snapshot', async (c) => {
+  const db = c.env.DB
+  const [version, rooms, needs, items, posts, tags, needTags, activity] = await db.batch([
+    db.prepare("SELECT value FROM meta WHERE key = 'version'"),
+    db.prepare('SELECT * FROM rooms'),
+    db.prepare('SELECT * FROM needs'),
+    db.prepare('SELECT * FROM items'),
+    db.prepare('SELECT * FROM posts'),
+    db.prepare('SELECT * FROM tags'),
+    db.prepare('SELECT * FROM need_tags'),
+    db.prepare('SELECT * FROM activity ORDER BY created_at DESC LIMIT 100'),
+  ])
+  return c.json({
+    version: (version.results[0] as { value: number } | undefined)?.value ?? 0,
+    rooms: rooms.results,
+    needs: needs.results,
+    items: items.results,
+    posts: posts.results,
+    tags: tags.results,
+    need_tags: needTags.results,
+    activity: activity.results,
+  })
+})
+
 // ---------- helpers ----------
 
 const now = () => Date.now()
