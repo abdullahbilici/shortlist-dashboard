@@ -2384,3 +2384,33 @@ html.kb-open .login { padding-top: calc(env(safe-area-inset-top) + 12px); paddin
 .builder-bar-figure small { font-size: 11px; color: var(--text-3); }
 .builder-bar-figure .tnum { font-size: var(--fs-md); font-weight: 700; letter-spacing: -0.02em; }
 .builder-bar-progress { text-align: right; }
+
+/* plan page: rooms in the needs list fold open and shut (wide screens; phones show one strip) */
+.builder-room-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px 0 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.builder-room-head:hover { color: var(--text); }
+.builder-room-name { flex: 1; min-width: 0; }
+.builder-room-count { font-weight: 500; }
+.builder-room-chevron { transition: transform 0.18s; flex-shrink: 0; }
+.builder-room.closed .builder-room-chevron { transform: rotate(-90deg); }
+@media (min-width: 760px) {
+  .builder-room.closed .builder-need { display: none; }
+  .builder-needs { gap: 14px; }
+}
+@media (max-width: 759px) {
+  .builder-room-head { display: none; }
+}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUpRight, Check, Circle, CircleCheck, ClipboardList, Copy, Heart, Plus } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronDown, Circle, CircleCheck, ClipboardList, Copy, Heart, Plus } from 'lucide-react'
 import { api, DATA_CHANGED, type Plan } from '../api'
 import { PlanEditor } from '../components/Plans'
 import { browseState } from '../components/SiblingNav'
@@ -69,6 +69,27 @@ export function PlanBuilder({ id }: { id: string }) {
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<'edit' | 'copy' | null>(null)
   const busy = useRef(new Set<string>())
+  // rooms folded shut in the needs list, remembered per plan on this device
+  const closedKey = `hd_plan_rooms_closed_${id}`
+  const [closed, setClosed] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(closedKey) ?? '[]') as string[])
+    } catch {
+      return new Set()
+    }
+  })
+  const toggleRoom = (roomId: string) =>
+    setClosed((prev) => {
+      const next = new Set(prev)
+      if (next.has(roomId)) next.delete(roomId)
+      else next.add(roomId)
+      try {
+        localStorage.setItem(closedKey, JSON.stringify([...next]))
+      } catch {
+        /* storage unavailable */
+      }
+      return next
+    })
   const stripRef = useRef<HTMLDivElement>(null)
 
   // the plan's candidates, as the server has them (pending taps stay as they are)
@@ -205,11 +226,20 @@ export function PlanBuilder({ id }: { id: string }) {
               const list = shown.filter((n) => n.room_id === r.id)
               if (!list.length) return null
               return (
-                <div key={r.id} className="builder-room">
-                  <h3 className="missing-room-name">
+                <div key={r.id} className={`builder-room ${closed.has(r.id) ? 'closed' : ''}`}>
+                  <button
+                    type="button"
+                    className="builder-room-head"
+                    aria-expanded={!closed.has(r.id)}
+                    onClick={() => toggleRoom(r.id)}
+                  >
                     <RoomIcon name={r.icon} size={14} />
-                    {r.name}
-                  </h3>
+                    <span className="builder-room-name">{r.name}</span>
+                    <span className="builder-room-count tnum">
+                      {list.filter((n) => n.status === 'done' || covered.has(n.id)).length}/{list.length}
+                    </span>
+                    <ChevronDown size={15} className="builder-room-chevron" aria-hidden />
+                  </button>
                   {list.map((n) => {
                     const ok = n.status === 'done' || covered.has(n.id)
                     return (
