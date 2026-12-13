@@ -97,10 +97,10 @@ export function PlanBuilder({ id }: { id: string }) {
     [model, shown],
   )
 
-  // start on the asked need, else the first one still missing
+  // start on the asked need, else the first one in the list
   useEffect(() => {
     if (!model || !loaded || (current && model.needById.has(current))) return
-    setCurrent((ordered.find(isOpen) ?? ordered[0])?.id ?? '')
+    setCurrent(ordered[0]?.id ?? '')
   }, [model, loaded, ordered, current])
 
   // keep the chosen need in view in the needs list
@@ -122,7 +122,10 @@ export function PlanBuilder({ id }: { id: string }) {
 
   const need = model.needById.get(current)
   const room = need && model.rooms.find((r) => r.id === need.room_id)
-  const candidates = need ? model.itemsOf.get(need.id) ?? [] : []
+  // the plan's picks for this need come first
+  const candidates = need
+    ? [...(model.itemsOf.get(need.id) ?? [])].sort((a, b) => Number(picked.has(b.id)) - Number(picked.has(a.id)))
+    : []
 
   const planItems = [...picked].map((i) => snap.items.find((x) => x.id === i)).filter((i) => !!i && i.status !== 'rejected')
   const cost = (list: typeof planItems) => list.reduce((t, i) => t + (i!.price ?? 0) * (i!.quantity ?? 1), 0)
