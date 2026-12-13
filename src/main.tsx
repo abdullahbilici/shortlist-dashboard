@@ -9,7 +9,7 @@ import { RoomPage } from './pages/RoomPage'
 import { NeedPage } from './pages/NeedPage'
 import { ItemPage } from './pages/ItemPage'
 import { ProductsPage } from './pages/ProductsPage'
-import { PlanPage } from './pages/PlanPage'
+import { PlanBuilder } from './pages/PlanBuilder'
 import { NeedsPage } from './pages/NeedsPage'
 import { Login } from './pages/Login'
 import { Loading } from './components/ui'
@@ -24,7 +24,7 @@ function Routes() {
   if (kind === 'n' && id) return <NeedPage key={id} id={id} />
   if (kind === 'i' && id) return <ItemPage key={id} id={id} />
   if (kind === 'urunler') return <ProductsPage />
-  if (kind === 'p' && id) return <PlanPage key={id} id={id} />
+  if (kind === 'p' && id) return <PlanBuilder key={id} id={id} />
   if (kind === 'ihtiyaclar') return <NeedsPage />
   return <Dashboard />
 }

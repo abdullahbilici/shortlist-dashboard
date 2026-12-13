@@ -1,0 +1,317 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowUpRight, Check, Circle, CircleCheck, ClipboardList, Copy, Heart, Plus } from 'lucide-react'
+import { api, DATA_CHANGED, type Plan } from '../api'
+import { PlanEditor } from '../components/Plans'
+import { browseState } from '../components/SiblingNav'
+import { AddItemSheet } from '../components/AddItem'
+import { Progress, Thumb, TopBar } from '../components/ui'
+import { formatPrice } from '../format'
+import { RoomIcon } from '../icons'
+import { Link } from '../router'
+import { currentSnapshot } from '../sync'
+import type { Snapshot } from '../snapshot'
+
+type Filter = 'missing' | 'all'
+
+/** The latest on-device snapshot, refreshed whenever new data arrives. */
+function useSnapshot() {
+  const [snap, setSnap] = useState(currentSnapshot)
+  useEffect(() => {
+    const onChange = () => setSnap(currentSnapshot())
+    window.addEventListener(DATA_CHANGED, onChange)
+    return () => window.removeEventListener(DATA_CHANGED, onChange)
+  }, [])
+  return snap
+}
+
+const photoOf = (raw: unknown, cover: string) => {
+  try {
+    const list = JSON.parse(typeof raw === 'string' ? raw : '[]')
+    if (Array.isArray(list) && list.length) return String(list[0])
+  } catch {
+    /* fall through */
+  }
+  return cover
+}
+
+/** Rooms with their needs, every need with its candidates, from the on-device copy. */
+function useModel(snap: Snapshot | null) {
+  return useMemo(() => {
+    if (!snap) return null
+    const rooms = [...snap.rooms].sort((a, b) => a.sort - b.sort || a.created_at - b.created_at)
+    const needs = [...snap.needs].sort((a, b) => a.sort - b.sort || a.created_at - b.created_at)
+    const live = snap.items.filter((i) => i.status !== 'rejected')
+    // which needs each candidate is in: the one it is listed under, and the others
+    const needsOf = new Map<string, string[]>()
+    for (const i of live) needsOf.set(i.id, [i.need_id])
+    for (const r of snap.item_needs ?? []) needsOf.get(r.item_id)?.push(r.need_id)
+    const itemsOf = new Map<string, typeof live>()
+    for (const i of live) for (const n of needsOf.get(i.id) ?? []) itemsOf.set(n, [...(itemsOf.get(n) ?? []), i])
+    const needById = new Map(needs.map((n) => [n.id, n]))
+    return { rooms, needs, itemsOf, needsOf, needById, liveIds: new Set(live.map((i) => i.id)) }
+  }, [snap])
+}
+
+/**
+ * Builds a plan need by need: the needs on one side (a ✓ when the plan covers them), the chosen
+ * need's candidates as cards on the other; tapping a card puts it in or takes it out of the plan.
+ * This is the plan's own page: copy, rename and delete live here too, and the bar at the bottom
+ * shows what it costs and how many required needs it covers.
+ */
+export function PlanBuilder({ id }: { id: string }) {
+  const snap = useSnapshot()
+  const model = useModel(snap)
+  const plan = snap?.plans?.find((p) => p.id === id)
+  const [filter, setFilter] = useState<Filter>('all')
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [loaded, setLoaded] = useState(false)
+  const [current, setCurrent] = useState<string>(() => new URLSearchParams(location.search).get('n') ?? '')
+  const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState<'edit' | 'copy' | null>(null)
+  const busy = useRef(new Set<string>())
+  const stripRef = useRef<HTMLDivElement>(null)
+
+  // the plan's candidates, as the server has them (pending taps stay as they are)
+  useEffect(() => {
+    if (!snap) return
+    setPicked((prev) => {
+      const next = new Set((snap.plan_items ?? []).filter((r) => r.plan_id === id).map((r) => r.item_id))
+      for (const itemId of busy.current) if (prev.has(itemId)) next.add(itemId)
+      else next.delete(itemId)
+      return next
+    })
+    setLoaded(true)
+  }, [snap, id])
+
+  const covered = useMemo(() => {
+    const set = new Set<string>()
+    if (!model) return set
+    for (const itemId of picked) if (model.liveIds.has(itemId)) for (const n of model.needsOf.get(itemId) ?? []) set.add(n)
+    return set
+  }, [picked, model])
+
+  const isOpen = (n: { id: string; status: string; required?: number }) => n.required !== 0 && n.status !== 'done' && !covered.has(n.id)
+  const shown = useMemo(() => (model ? model.needs.filter((n) => filter === 'all' || isOpen(n)) : []), [model, filter, covered])
+  const ordered = useMemo(
+    () => (model ? model.rooms.flatMap((r) => shown.filter((n) => n.room_id === r.id)) : []),
+    [model, shown],
+  )
+
+  // start on the asked need, else the first one still missing
+  useEffect(() => {
+    if (!model || !loaded || (current && model.needById.has(current))) return
+    setCurrent((ordered.find(isOpen) ?? ordered[0])?.id ?? '')
+  }, [model, loaded, ordered, current])
+
+  // keep the chosen need in view in the needs list
+  useEffect(() => {
+    stripRef.current?.querySelector<HTMLElement>('.builder-need.on')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+  }, [current])
+
+  if (!snap || !model) return <TopBar />
+  if (!plan) {
+    return (
+      <>
+        <TopBar />
+        <main className="page">
+          <p className="collection-empty">Plan bulunamadı.</p>
+        </main>
+      </>
+    )
+  }
+
+  const need = model.needById.get(current)
+  const room = need && model.rooms.find((r) => r.id === need.room_id)
+  const candidates = need ? model.itemsOf.get(need.id) ?? [] : []
+
+  const planItems = [...picked].map((i) => snap.items.find((x) => x.id === i)).filter((i) => !!i && i.status !== 'rejected')
+  const cost = (list: typeof planItems) => list.reduce((t, i) => t + (i!.price ?? 0) * (i!.quantity ?? 1), 0)
+  const total = cost(planItems)
+  const spent = cost(planItems.filter((i) => i!.status === 'bought'))
+  const bought = planItems.filter((i) => i!.status === 'bought').length
+  // opening a candidate steps through the plan's candidates
+  const browse = browseState({ label: plan.name, items: planItems.map((i) => ({ id: i!.id, title: i!.title, image_url: i!.image_url })) })
+  const required = model.needs.filter((n) => n.required !== 0)
+  const done = required.filter((n) => n.status === 'done' || covered.has(n.id)).length
+
+  async function toggle(itemId: string) {
+    const on = picked.has(itemId)
+    busy.current.add(itemId)
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (on) next.delete(itemId)
+      else next.add(itemId)
+      return next
+    })
+    try {
+      await api(`/plans/${id}/items/${itemId}`, { method: on ? 'DELETE' : 'PUT' })
+    } catch (e) {
+      alert((e as Error).message)
+      setPicked((prev) => {
+        const next = new Set(prev)
+        if (on) next.add(itemId)
+        else next.delete(itemId)
+        return next
+      })
+    } finally {
+      busy.current.delete(itemId)
+    }
+  }
+
+  return (
+    <>
+      <TopBar crumbs={[{ label: plan.name, to: `/p/${id}` }]} onEdit={() => setEditing('edit')} />
+      <main className="page builder-page">
+        <section className="room-header builder-title">
+          <span className="room-icon lg">
+            <ClipboardList size={26} />
+          </span>
+          <div className="room-header-text">
+            <h1 className="title">{plan.name}</h1>
+            <p className="subtitle tnum">
+              {bought} / {planItems.length} aday alındı
+            </p>
+          </div>
+          <button type="button" className="btn sm ghost plan-copy" onClick={() => setEditing('copy')}>
+            <Copy size={15} />
+            Kopyala
+          </button>
+        </section>
+        <Progress value={bought} total={planItems.length} />
+
+        <div className="builder-head">
+          <div className="fact-pills" role="radiogroup" aria-label="Gösterilen ihtiyaçlar">
+            <button type="button" role="radio" aria-checked={filter === 'all'} className={`pill ${filter === 'all' ? 'on' : ''}`} onClick={() => setFilter('all')}>
+              Hepsi
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={filter === 'missing'}
+              className={`pill ${filter === 'missing' ? 'on' : ''}`}
+              onClick={() => setFilter('missing')}
+            >
+              Sadece eksikler
+            </button>
+          </div>
+        </div>
+
+        <div className="builder">
+          <nav className="builder-needs" ref={stripRef} aria-label="İhtiyaçlar">
+            {model.rooms.map((r) => {
+              const list = shown.filter((n) => n.room_id === r.id)
+              if (!list.length) return null
+              return (
+                <div key={r.id} className="builder-room">
+                  <h3 className="missing-room-name">
+                    <RoomIcon name={r.icon} size={14} />
+                    {r.name}
+                  </h3>
+                  {list.map((n) => {
+                    const ok = n.status === 'done' || covered.has(n.id)
+                    return (
+                      <button
+                        key={n.id}
+                        type="button"
+                        className={`builder-need ${n.id === current ? 'on' : ''} ${ok ? 'ok' : ''} ${n.required === 0 ? 'optional' : ''}`}
+                        onClick={() => setCurrent(n.id)}
+                      >
+                        {ok ? <CircleCheck size={17} strokeWidth={2.25} /> : <Circle size={17} strokeWidth={2} />}
+                        <span>{n.title}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )
+            })}
+            {!shown.length && <p className="empty-note">Eksik ihtiyaç kalmadı.</p>}
+          </nav>
+
+          <section className="builder-items" aria-live="polite">
+            {need && (
+              <>
+                <div className="builder-items-head">
+                  <div>
+                    <p className="eyebrow">{room?.name}</p>
+                    <h2>
+                      {need.title}
+                      {need.required === 0 && <span className="builder-optional">opsiyonel</span>}
+                    </h2>
+                  </div>
+                  <button type="button" className="btn sm ghost" onClick={() => setAdding(true)}>
+                    <Plus size={15} />
+                    Aday ekle
+                  </button>
+                </div>
+                {candidates.length === 0 ? (
+                  <button type="button" className="empty-card" onClick={() => setAdding(true)}>
+                    <strong>Bu ihtiyacın adayı yok</strong>
+                    <span>Aday ekle, sonra buradan plana koy.</span>
+                  </button>
+                ) : (
+                  <div className="builder-cards">
+                    {candidates.map((i) => {
+                      const on = picked.has(i.id)
+                      const others = (model.needsOf.get(i.id) ?? [])
+                        .filter((n) => n !== need.id)
+                        .map((n) => model.needById.get(n)?.title)
+                        .filter(Boolean)
+                      return (
+                        <div key={i.id} className={`builder-card ${on ? 'on' : ''}`}>
+                          <button type="button" className="builder-card-main" aria-pressed={on} onClick={() => toggle(i.id)}>
+                            <span className="builder-card-image">
+                              <Thumb src={photoOf(i.photos, i.image_url)} alt="" />
+                              <span className="builder-card-check">{on ? <Check size={16} strokeWidth={3} /> : <Plus size={16} strokeWidth={2.5} />}</span>
+                              {i.status === 'favorite' && (
+                                <span className="builder-card-fav" aria-label="Favori">
+                                  <Heart size={13} fill="currentColor" />
+                                </span>
+                              )}
+                            </span>
+                            <span className="builder-card-title">{i.title}</span>
+                            {!!others.length && <span className="builder-card-also">+ {others.join(', ')}</span>}
+                            <span className="builder-card-price tnum">
+                              {formatPrice((i.price ?? 0) * (i.quantity ?? 1)) || 'Fiyat yok'}
+                            </span>
+                          </button>
+                          <Link to={`/i/${i.id}`} state={browse} className="builder-card-open" aria-label="Adayı aç">
+                            <ArrowUpRight size={15} />
+                          </Link>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+        </div>
+      </main>
+
+      <div className="builder-bar">
+        <div className="builder-bar-inner">
+          <span className="builder-bar-figure">
+            <small>Toplam</small>
+            <span className="tnum">{formatPrice(total) || '₺0'}</span>
+          </span>
+          <span className="builder-bar-figure">
+            <small>Kalan</small>
+            <span className="tnum">{formatPrice(total - spent) || '₺0'}</span>
+          </span>
+          <span className="builder-bar-progress tnum">
+            {done} / {required.length} zorunlu ihtiyaç tamam
+          </span>
+        </div>
+      </div>
+
+      {adding && need && <AddItemSheet needIds={[need.id]} onClose={() => setAdding(false)} onAdded={() => {}} />}
+      {editing && (
+        <PlanEditor
+          plan={editing === 'edit' ? (plan as unknown as Plan) : undefined}
+          copyFrom={editing === 'copy' ? (plan as unknown as Plan) : undefined}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </>
+  )
+}

@@ -45,9 +45,10 @@ protected by a single shared password, so it is meant for a team, a family or a 
   (typically 50–150 KB) and removed again when nothing uses them.
 - **Statuses.** Candidates are *Aday* (considering), *Favori*, *Alındı* (bought) or *Elendi* (ruled
   out). A need follows its candidates automatically: one bought → the need is done.
-- **Plans.** A plan is one combination of candidates ("this sofa with that TV"). Make as many as you
-  like, copy one and swap a few things, and compare what each costs, what is already bought and which
-  needs it still leaves open. A candidate in any plan reads as *Seçildi* (chosen).
+- **Plans.** A plan is one combination of candidates ("this sofa with that TV"). Its page is built
+  need by need: the needs on one side with a check when the plan covers them, the chosen need's
+  candidates as cards on the other, one tap to put a candidate in or take it out. Copy a plan and
+  swap a few things to compare what each costs. A candidate in any plan reads as *Seçildi* (chosen).
 - **One candidate, several needs.** A candidate can be in more than one need (a furniture set: sofa,
   dining table, chairs) and shows up in each of their lists, in each need's own order. In a plan it
   fills all of them. Deleting a need or taking a candidate out of its last need moves it to *Diğer*

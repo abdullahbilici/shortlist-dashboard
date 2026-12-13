@@ -520,6 +520,21 @@ app.put('/items/:id/plans', async (c) => {
   return c.json({ ok: true })
 })
 
+/** Adds a candidate to a plan (a rejected one is back in the running). */
+app.put('/plans/:id/items/:itemId', async (c) => {
+  const planId = c.req.param('id')
+  const itemId = c.req.param('itemId')
+  const db = c.env.DB
+  await db.batch([
+    db.prepare(
+      `INSERT OR IGNORE INTO plan_items (plan_id, item_id)
+       SELECT p.id, i.id FROM plans p, items i WHERE p.id = ? AND i.id = ?`,
+    ).bind(planId, itemId),
+    db.prepare("UPDATE items SET status = 'candidate', updated_at = ? WHERE id = ? AND status = 'rejected'").bind(now(), itemId),
+  ])
+  return c.json({ ok: true })
+})
+
 app.delete('/plans/:id/items/:itemId', async (c) => {
   await c.env.DB.prepare('DELETE FROM plan_items WHERE plan_id = ? AND item_id = ?')
     .bind(c.req.param('id'), c.req.param('itemId'))

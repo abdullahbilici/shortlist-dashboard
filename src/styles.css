@@ -2003,41 +2003,15 @@ html.kb-open .login { padding-top: calc(env(safe-area-inset-top) + 12px); paddin
 
 /* ---------- plans ---------- */
 
-
 .plan-total { font-size: var(--fs-lg); font-weight: 650; letter-spacing: -0.02em; margin-top: 2px; }
-.plan-stats { margin-top: 28px; }
+
 .plan-copy { margin-left: auto; align-self: center; gap: 6px; display: inline-flex; align-items: center; }
-.plan-toolbar { margin-top: 40px; justify-content: space-between; }
-.group-total { margin-left: auto; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
+
 .field-label { font-size: var(--fs-sm); font-weight: 550; color: var(--text-2); }
-
-/* plan page: rooms fold open and shut */
-.group-toggle {
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.group-toggle:hover h2 { color: var(--accent); }
-.group-chevron { color: var(--text-3); transition: transform 0.18s; flex-shrink: 0; }
-.plan-group.closed .group-chevron { transform: rotate(-90deg); }
-.plan-group.closed .group-head { margin-bottom: 0; }
-/* rooms sit closer together once folded (only between rooms, not before the missing needs) */
-.product-group.plan-group + .product-group.plan-group.closed,
-.product-group.plan-group.closed + .product-group.plan-group { margin-top: 28px; }
-
 /* dashboard starts straight with the rooms */
 .section-head.first { margin-top: 8px; }
 .plan-remaining { font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); margin-top: 2px; }
-
-/* plan page: needs the plan has no candidate for */
-.missing-needs { margin-top: 64px; }
-.missing-head h2 { font-size: var(--fs-lg); }
-.missing-room + .missing-room { margin-top: 24px; }
+/* room names above grouped need lists (needs list, picker, plan) */
 .missing-room-name {
   display: flex;
   align-items: center;
@@ -2047,7 +2021,6 @@ html.kb-open .login { padding-top: calc(env(safe-area-inset-top) + 12px); paddin
   color: var(--text-3);
   margin-bottom: 2px;
 }
-.missing-row { min-height: 56px; }
 
 .need-picker { display: grid; gap: 16px; }
 .need-picker-list { display: grid; gap: 20px; max-height: 55vh; overflow-y: auto; overscroll-behavior: contain; }
@@ -2246,3 +2219,168 @@ html.kb-open .login { padding-top: calc(env(safe-area-inset-top) + 12px); paddin
 .needs-add { margin-top: 12px; }
 .needs-quick-add { margin-top: 12px; }
 .needs-add-room { margin-top: 40px; }
+/* ---------- plan editor ---------- */
+
+.builder-page { padding-bottom: calc(env(safe-area-inset-bottom) + 140px); }
+.builder-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 28px; }
+.builder { display: grid; gap: 24px; }
+
+/* wide screens: the needs list scrolls with the page (the page leaves room for the bar at the
+   bottom); the candidates stay in view next to it and scroll on their own */
+@media (min-width: 760px) {
+  .builder { grid-template-columns: 260px minmax(0, 1fr); gap: 40px; align-items: start; }
+  .builder-needs { display: grid; gap: 20px; }
+  .builder-room { display: grid; gap: 2px; }
+  .builder-items {
+    position: sticky;
+    top: 80px;
+    max-height: calc(100dvh - 80px - 120px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2px 4px 2px 2px;
+  }
+}
+
+.builder-need {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+.builder-need svg { flex-shrink: 0; color: var(--text-3); }
+.builder-need.ok svg { color: var(--accent); }
+.builder-need.optional span { opacity: 0.7; }
+.builder-need:hover { background: var(--fill); color: var(--text); }
+.builder-need.on { background: var(--fill); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+
+/* phones: the needs become one sideways strip above the candidates */
+@media (max-width: 759px) {
+  .builder-needs {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    margin: 0 -20px;
+    padding: 0 20px 4px;
+    scrollbar-width: none;
+  }
+  .builder-needs::-webkit-scrollbar { display: none; }
+  .builder-room { display: contents; }
+  .builder-room .missing-room-name { display: none; }
+  .builder-need { flex: 0 0 auto; background: var(--fill); white-space: nowrap; }
+  .builder-need.on { background: var(--text); color: var(--bg); box-shadow: none; }
+  .builder-need.on svg { color: inherit; }
+}
+
+.builder-items-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.builder-items-head h2 { font-size: var(--fs-lg); font-weight: 650; letter-spacing: -0.02em; display: flex; align-items: baseline; gap: 10px; }
+.builder-items-head .btn { gap: 6px; flex-shrink: 0; }
+.builder-optional { font-size: var(--fs-sm); font-weight: 500; color: var(--text-3); }
+
+.builder-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 20px 16px; }
+@media (max-width: 559px) { .builder-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; } }
+
+.builder-card { position: relative; }
+.builder-card-main {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.builder-card-image {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--line);
+  margin-bottom: 6px;
+  transition: box-shadow 0.15s;
+}
+.builder-card-image .thumb { width: 100%; height: 100%; border-radius: 0; }
+.builder-card.on .builder-card-image { box-shadow: inset 0 0 0 3px var(--accent); }
+.builder-card-check {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  transition: background 0.15s;
+}
+.builder-card.on .builder-card-check { background: var(--accent); color: var(--on-accent); }
+.builder-card-fav { position: absolute; left: 8px; top: 8px; color: var(--love); }
+.builder-card-title {
+  font-size: var(--fs-sm);
+  font-weight: 550;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.builder-card-also { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.builder-card-price { font-weight: 650; }
+.builder-card-open {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.45);
+  color: #fff;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.builder-card:hover .builder-card-open { opacity: 1; }
+@media (hover: none) { .builder-card-open { opacity: 1; } }
+
+.builder-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  background: var(--bg);
+  box-shadow: 0 -1px 0 var(--line);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.builder-bar-inner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 14px 20px;
+}
+.builder-bar-progress { flex: 1; font-size: var(--fs-sm); color: var(--text-3); }
+
+.builder-title { margin-bottom: 0; }
+.builder-title + .progress { margin: 16px 0 28px; max-width: 560px; }
+.builder-bar-figure { display: grid; gap: 0; }
+.builder-bar-figure small { font-size: 11px; color: var(--text-3); }
+.builder-bar-figure .tnum { font-size: var(--fs-md); font-weight: 700; letter-spacing: -0.02em; }
+.builder-bar-progress { text-align: right; }
