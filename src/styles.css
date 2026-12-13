@@ -2135,3 +2135,114 @@ html.kb-open .login { padding-top: calc(env(safe-area-inset-top) + 12px); paddin
 .pill-favorite.on { background: color-mix(in srgb, var(--love) 16%, transparent); color: var(--love); }
 .pill-rejected.on { background: var(--fill); color: var(--text); }
 .item-hero-info .item-facts { margin-top: 28px; }
+
+/* ---------- photos, needs list, adding from the dashboard ---------- */
+
+/* the form no longer has a photo square beside the fields */
+.form-preview { grid-template-columns: 1fr; }
+
+.photo-strip { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.photo-strip::-webkit-scrollbar { display: none; }
+.photo-strip-item,
+.photo-strip-add {
+  position: relative;
+  flex: 0 0 84px;
+  width: 84px;
+  height: 84px;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.photo-strip-item .thumb { width: 100%; height: 100%; border-radius: 0; }
+.photo-strip-item.cover { box-shadow: 0 0 0 2px var(--accent); }
+.photo-strip-badge {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+}
+.photo-strip-badge.as-button { cursor: pointer; opacity: 0; transition: opacity 0.12s; }
+.photo-strip-item:hover .photo-strip-badge.as-button { opacity: 1; }
+@media (hover: none) { .photo-strip-badge.as-button { opacity: 1; } }
+.photo-strip-x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  cursor: pointer;
+}
+.photo-strip-add {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  border: 0;
+  background: var(--fill);
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.photo-strip-add:hover { color: var(--text); }
+
+.item-gallery { display: grid; gap: 10px; align-content: start; }
+.gallery-thumbs { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.gallery-thumbs::-webkit-scrollbar { display: none; }
+.gallery-thumb {
+  flex: 0 0 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: none;
+  opacity: 0.55;
+  cursor: pointer;
+  transition: opacity 0.12s;
+}
+.gallery-thumb .thumb { width: 100%; height: 100%; border-radius: 0; }
+.gallery-thumb.on,
+.gallery-thumb:hover { opacity: 1; }
+.gallery-thumb.on { box-shadow: inset 0 0 0 2px var(--accent); }
+
+.need-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.need-chip { cursor: default; }
+.need-chip-room { opacity: 0.7; }
+.fact-x.visible { opacity: 1; }
+
+.section-links { display: inline-flex; gap: 20px; }
+.topbar-add { gap: 6px; margin-left: auto; margin-right: 8px; }
+@media (max-width: 559px) {
+  .topbar-add { padding: 0 10px; }
+  .section-links { gap: 14px; }
+}
+
+.needs-room { margin-top: 40px; }
+.needs-room .group-head { margin-bottom: 4px; }
+.needs-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 60px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.needs-row .list-main:hover .list-title { color: var(--accent); }
+.needs-row.optional .list-title { color: var(--text-2); }
+.needs-row .fact-pills { flex-shrink: 0; }
+.needs-add { margin-top: 12px; }
+.needs-quick-add { margin-top: 12px; }
+.needs-add-room { margin-top: 40px; }

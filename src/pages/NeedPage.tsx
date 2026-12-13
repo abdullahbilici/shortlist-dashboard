@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { ImagePlus, Plus } from 'lucide-react'
-import { api, getName, useData, type Item, type Need, type Room } from '../api'
-import { ErrorBox, Loading, Sheet, TopBar } from '../components/ui'
+import { api, useData, type Item, type Need, type Room } from '../api'
+import { ErrorBox, Loading, TopBar } from '../components/ui'
 import { InlineText } from '../components/InlineEdit'
 import { useOrderedList } from '../components/Sortable'
 import { useContextMenu } from '../components/ContextMenu'
-import { draftFrom, draftToBody, ItemForm } from '../components/ItemForm'
+import { AddItemSheet } from '../components/AddItem'
 import {
   ItemCollection,
   SortControl,
@@ -152,19 +152,7 @@ export function NeedPage({ id }: { id: string }) {
         )}
       </main>
 
-      {adding && (
-        <Sheet title="Yeni aday" onClose={() => setAdding(false)}>
-          <ItemForm
-            initial={draftFrom()}
-            submitLabel="Ekle"
-            onSubmit={async (d) => {
-              await api(`/needs/${id}/items`, { method: 'POST', body: { ...draftToBody(d), author: getName() } })
-              setAdding(false)
-              reload()
-            }}
-          />
-        </Sheet>
-      )}
+      {adding && <AddItemSheet needIds={[id]} onClose={() => setAdding(false)} onAdded={reload} />}
       {menu.element}
     </>
   )

@@ -118,6 +118,36 @@ function Composer({ itemId, onPosted }: { itemId: string; onPosted: () => Promis
   )
 }
 
+/** The cover large, the other photos as thumbnails underneath to switch to. */
+function Gallery({ photos, title }: { photos: string[]; title: string }) {
+  const [index, setIndex] = useState(0)
+  const current = photos[Math.min(index, photos.length - 1)] ?? ''
+  return (
+    <div className="item-gallery">
+      <div className="item-hero-image">
+        <Thumb src={current} alt={title} />
+      </div>
+      {photos.length > 1 && (
+        <div className="gallery-thumbs" role="tablist" aria-label="Fotoğraflar">
+          {photos.map((url, i) => (
+            <button
+              key={url}
+              type="button"
+              role="tab"
+              aria-selected={i === index}
+              aria-label={`Fotoğraf ${i + 1}`}
+              className={`gallery-thumb ${i === index ? 'on' : ''}`}
+              onClick={() => setIndex(i)}
+            >
+              <Thumb src={url} alt="" />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function ItemPage({ id }: { id: string }) {
   const { data, error, reload } = useData<Data>(`/items/${id}`)
   const [editing, setEditing] = useState(false)
@@ -162,9 +192,10 @@ export function ItemPage({ id }: { id: string }) {
           <>
             <div ref={swipeRef} className="swipe-area">
               <section className="item-hero">
-                <div className="item-hero-image">
-                  <Thumb src={data.item.image_url} alt={data.item.title} />
-                </div>
+                <Gallery
+                  photos={data.item.photos?.length ? data.item.photos : data.item.image_url ? [data.item.image_url] : []}
+                  title={data.item.title}
+                />
                 <div className="item-hero-info">
                   {(data.item.store || nav.total > 1) && (
                     <p className="eyebrow tnum item-eyebrow">

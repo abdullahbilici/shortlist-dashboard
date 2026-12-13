@@ -41,6 +41,8 @@ export type Need = {
   title: string
   notes: string
   status: NeedStatus
+  /** 1 = required (counts as missing in a plan), 0 = optional. */
+  required?: number
   sort: number
   created_at: number
   updated_at: number
@@ -60,6 +62,8 @@ export type Item = {
   store: string
   notes: string
   status: ItemStatus
+  /** All photos, cover first (only on the candidate's own screen). */
+  photos?: string[]
   /** The status set by hand; `status` reads "chosen" when the candidate is in a plan. */
   base_status?: ItemStatus
   created_by: string

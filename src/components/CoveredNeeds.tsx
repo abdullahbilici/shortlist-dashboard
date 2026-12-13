@@ -10,8 +10,19 @@ export type CoveredNeed = { id: string; title: string; room_id: string; room_nam
 
 const norm = (s: string) => s.toLocaleLowerCase('tr-TR')
 
+/** Needs (with their room names) for the given ids, from the on-device copy. */
+export function needsByIds(ids: string[]): CoveredNeed[] {
+  const snap = currentSnapshot()
+  if (!snap) return []
+  return ids.flatMap((id) => {
+    const n = snap.needs.find((x) => x.id === id)
+    const r = n && snap.rooms.find((x) => x.id === n.room_id)
+    return n && r ? [{ id: n.id, title: n.title, room_id: r.id, room_name: r.name }] : []
+  })
+}
+
 /** Every need, by room, for picking the ones a candidate is in. */
-function NeedPicker({
+export function NeedPicker({
   selected,
   onClose,
   onSave,

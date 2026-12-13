@@ -65,6 +65,18 @@ const total = (items: ItemRow[], status: string) =>
   items.filter((i) => i.status === status).reduce((s, i) => s + (i.price ?? 0) * (i.quantity ?? 1), 0)
 const itemRank = (status: string) => ({ bought: 0, chosen: 1, favorite: 2, candidate: 3 } as Record<string, number>)[status] ?? 4
 
+/** A candidate's photos (stored as a JSON list), falling back to its cover for older rows. */
+function photoList(raw: unknown, cover: string): string[] {
+  if (Array.isArray(raw)) return raw as string[]
+  try {
+    const list = JSON.parse(typeof raw === 'string' ? raw : '[]')
+    if (Array.isArray(list) && list.length) return list
+  } catch {
+    /* fall through */
+  }
+  return cover ? [cover] : []
+}
+
 function groupBy<T, K>(rows: T[], key: (r: T) => K): Map<K, T[]> {
   const m = new Map<K, T[]>()
   for (const r of rows) m.set(key(r), [...(m.get(key(r)) ?? []), r])
@@ -158,7 +170,7 @@ export function seedCache(raw: Snapshot) {
     const room = need && roomById.get(need.room_id)
     if (!need || !room) continue
     setCached(`/items/${item.id}`, {
-      item,
+      item: { ...item, photos: photoList(item.photos, item.image_url) },
       need: { id: need.id, title: need.title, room_id: need.room_id },
       room: { id: room.id, name: room.name, icon: room.icon },
       posts: [...(postsByItem.get(item.id) ?? [])].sort((a, b) => a.created_at - b.created_at),
@@ -241,7 +253,8 @@ export function seedCache(raw: Snapshot) {
     const cost = (items: ItemRow[]) => items.reduce((t, i) => t + (i.price ?? 0) * (i.quantity ?? 1), 0)
     // needs in room and need order, for "what does this plan still leave open"
     const openNeeds = s.needs
-      .filter((n) => n.status !== 'done' && roomById.has(n.room_id))
+      // optional needs never count as missing
+      .filter((n) => n.status !== 'done' && n.required !== 0 && roomById.has(n.room_id))
       .sort((a, b) => {
         const ra = roomById.get(a.room_id)!
         const rb = roomById.get(b.room_id)!
@@ -290,6 +303,14 @@ export function seedCache(raw: Snapshot) {
     })
     setCached('/plans', { plans })
   }
+
+  // needs list: /needs (every need with its candidate count, grouped by room on the screen)
+  setCached('/needs', {
+    rooms: rooms.map(({ id, name, icon, sort, created_at }) => ({ id, name, icon, sort, created_at })),
+    needs: [...s.needs]
+      .sort((a, b) => a.sort - b.sort || a.created_at - b.created_at)
+      .map((n) => ({ ...n, item_count: (itemsByNeed.get(n.id) ?? []).filter((i) => i.status !== 'rejected').length })),
+  })
 
   // recent updates
   setCached('/activity?limit=100', { activity: s.activity })

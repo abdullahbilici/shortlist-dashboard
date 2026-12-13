@@ -36,7 +36,11 @@ protected by a single shared password, so it is meant for a team, a family or a 
   shelving…), and every need collects candidates — the actual products you are considering.
 - **Paste a link, get the details.** The title, photo and price are read from the store page. Stores
   that block automated requests can be filled in by hand.
-- **Photos.** Take or pick a photo, or paste one from the clipboard (Cmd/Ctrl+V on a computer, "Paste"
+- **Needs list.** One screen with every need, room by room, each marked required or optional. A
+  plan's missing needs only count the required ones.
+- **Add from anywhere.** A new candidate is added from the dashboard and put into one or more needs
+  right away, like tags.
+- **Photos.** Several per candidate, the first one is the cover. Take or pick photos, or paste one from the clipboard (Cmd/Ctrl+V on a computer, "Paste"
   from the menu on a phone). Photos are shrunk to ~1280 px WebP in the browser before upload
   (typically 50–150 KB) and removed again when nothing uses them.
 - **Statuses.** Candidates are *Aday* (considering), *Favori*, *Alındı* (bought) or *Elendi* (ruled

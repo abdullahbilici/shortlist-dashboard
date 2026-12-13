@@ -9,12 +9,15 @@ import { Popover } from './ui'
  */
 export function PhotoSource({
   onFile,
+  multiple,
   disabled,
   className,
   label,
   children,
 }: {
   onFile: (file: File) => void
+  /** Let the file picker take several photos at once (onFile is called for each). */
+  multiple?: boolean
   disabled?: boolean
   className?: string
   label: string
@@ -52,11 +55,12 @@ export function PhotoSource({
         ref={input}
         type="file"
         accept="image/*"
+        multiple={multiple}
         hidden
         onChange={(e) => {
-          const file = e.target.files?.[0]
+          const files = [...(e.target.files ?? [])]
           e.target.value = ''
-          if (file) onFile(file)
+          files.forEach(onFile)
         }}
       />
       {anchor && (

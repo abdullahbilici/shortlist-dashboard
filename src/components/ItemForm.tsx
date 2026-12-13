@@ -1,48 +1,74 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Camera, LoaderCircle, Minus, Plus } from 'lucide-react'
+import { Camera, LoaderCircle, Minus, Plus, X } from 'lucide-react'
 import { api, type Item, type Preview } from '../api'
 import { uploadPhoto, usePasteImage } from '../image'
 import { PhotoSource } from './PhotoSource'
+import { NeedPicker, needsByIds, type CoveredNeed } from './CoveredNeeds'
 import { ConfirmButton, Thumb } from './ui'
 
 /**
- * Square photo slot: shows the current image; tap to pick/take a photo or paste one.
- * While mounted, Cmd/Ctrl+V with an image anywhere on the page also sets the photo.
+ * A candidate's photos as a row of thumbnails: the first is the cover. Add several at once (pick,
+ * take or paste; Cmd/Ctrl+V anywhere while the form is open), remove any, or make one the cover.
  */
-export function PhotoPicker({ value, onChange }: { value: string; onChange: (url: string) => void }) {
-  const [uploading, setUploading] = useState(false)
+export function PhotoStrip({ value, onChange }: { value: string[]; onChange: (urls: string[]) => void }) {
+  const [uploading, setUploading] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  const latest = useRef(value)
+  latest.current = value
 
   const upload = useCallback(
     async (file: File) => {
-      setUploading(true)
+      setUploading((n) => n + 1)
       setError(null)
       try {
-        onChange(await uploadPhoto(file))
+        const url = await uploadPhoto(file)
+        onChange([...latest.current, url])
       } catch (err) {
         setError((err as Error).message)
       } finally {
-        setUploading(false)
+        setUploading((n) => n - 1)
       }
     },
     [onChange],
   )
 
-  usePasteImage(upload, !uploading)
+  usePasteImage(upload)
 
   return (
-    <PhotoSource
-      className={`photo-picker ${uploading ? 'busy' : ''}`}
-      label="Fotoğraf ekle"
-      onFile={upload}
-      disabled={uploading}
-    >
-      <Thumb src={value} alt="" />
-      <span className="photo-picker-overlay">
-        {uploading ? <LoaderCircle size={20} className="spin" /> : <Camera size={18} />}
-        <span>{error ?? (value ? 'Değiştir' : 'Fotoğraf')}</span>
-      </span>
-    </PhotoSource>
+    <div className="field">
+      <span>Fotoğraflar</span>
+      <div className="photo-strip">
+        {value.map((url, i) => (
+          <div key={url} className={`photo-strip-item ${i === 0 ? 'cover' : ''}`}>
+            <Thumb src={url} alt="" />
+            {i === 0 ? (
+              <span className="photo-strip-badge">Kapak</span>
+            ) : (
+              <button
+                type="button"
+                className="photo-strip-badge as-button"
+                onClick={() => onChange([url, ...value.filter((u) => u !== url)])}
+              >
+                Kapak yap
+              </button>
+            )}
+            <button
+              type="button"
+              className="photo-strip-x"
+              aria-label="Fotoğrafı kaldır"
+              onClick={() => onChange(value.filter((u) => u !== url))}
+            >
+              <X size={13} strokeWidth={2.5} />
+            </button>
+          </div>
+        ))}
+        <PhotoSource className="photo-strip-add" label="Fotoğraf ekle" onFile={upload} multiple>
+          {uploading ? <LoaderCircle size={20} className="spin" /> : <Camera size={20} />}
+          <span>{uploading ? 'Yükleniyor' : 'Ekle'}</span>
+        </PhotoSource>
+      </div>
+      {error && <small className="form-error">{error}</small>}
+    </div>
   )
 }
 
@@ -76,7 +102,8 @@ export type ItemDraft = {
   title: string
   price: string
   quantity: number
-  image_url: string
+  /** Cover first. */
+  photos: string[]
   store: string
   notes: string
 }
@@ -87,7 +114,7 @@ export function draftFrom(item?: Item): ItemDraft {
     title: item?.title ?? '',
     price: item?.price != null ? String(item.price) : '',
     quantity: item?.quantity ?? 1,
-    image_url: item?.image_url ?? '',
+    photos: item?.photos ?? (item?.image_url ? [item.image_url] : []),
     store: item?.store ?? '',
     notes: item?.notes ?? '',
   }
@@ -98,12 +125,16 @@ export function ItemForm({
   submitLabel,
   onSubmit,
   onDelete,
+  needs,
 }: {
   initial: ItemDraft
   submitLabel: string
   onSubmit: (draft: ItemDraft) => Promise<void>
   onDelete?: () => Promise<void>
+  /** When adding: which needs the candidate goes into (at least one). */
+  needs?: { value: CoveredNeed[]; onChange: (v: CoveredNeed[]) => void }
 }) {
+  const [pickingNeeds, setPickingNeeds] = useState(false)
   const [d, setD] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [fetching, setFetching] = useState(false)
@@ -111,7 +142,7 @@ export function ItemForm({
   const lastFetched = useRef(initial.url)
 
   const set = (k: keyof ItemDraft) => (v: string) => setD((prev) => ({ ...prev, [k]: v }))
-  const setImage = useCallback((url: string) => setD((prev) => ({ ...prev, image_url: url })), [])
+  const setPhotos = useCallback((photos: string[]) => setD((prev) => ({ ...prev, photos })), [])
 
   async function loadPreview(url: string) {
     const trimmed = url.trim()
@@ -123,7 +154,7 @@ export function ItemForm({
       setD((prev) => ({
         ...prev,
         title: prev.title || preview.title,
-        image_url: prev.image_url || preview.image,
+        photos: prev.photos.length || !preview.image ? prev.photos : [preview.image],
         price: prev.price || (preview.price != null ? String(preview.price) : ''),
         store: prev.store || preview.store,
       }))
@@ -138,6 +169,10 @@ export function ItemForm({
     e.preventDefault()
     if (!d.title.trim()) {
       setError('Bir isim yaz')
+      return
+    }
+    if (needs && !needs.value.length) {
+      setError('En az bir ihtiyaç seç')
       return
     }
     setBusy(true)
@@ -169,8 +204,9 @@ export function ItemForm({
         {fetching && <small className="hint">Linkten bilgiler çekiliyor</small>}
       </label>
 
+      <PhotoStrip value={d.photos} onChange={setPhotos} />
+
       <div className="form-preview">
-        <PhotoPicker value={d.image_url} onChange={setImage} />
         <div className="form-preview-fields">
           <label className="field">
             <span>İsim</span>
@@ -192,6 +228,42 @@ export function ItemForm({
           </label>
         </div>
       </div>
+
+      {needs && (
+        <div className="field">
+          <span>İhtiyaçlar</span>
+          <div className="need-chips">
+            {needs.value.map((n) => (
+              <span key={n.id} className="pill on need-chip">
+                <span className="need-chip-room">{n.room_name} · </span>
+                {n.title}
+                <button
+                  type="button"
+                  className="fact-x visible"
+                  aria-label={`${n.title} çıkar`}
+                  onClick={() => needs.onChange(needs.value.filter((x) => x.id !== n.id))}
+                >
+                  <X size={12} strokeWidth={2.5} />
+                </button>
+              </span>
+            ))}
+            <button type="button" className="pill" onClick={() => setPickingNeeds(true)}>
+              <Plus size={13} strokeWidth={2.25} />
+              {needs.value.length ? 'Ekle' : 'İhtiyaç seç'}
+            </button>
+          </div>
+          {pickingNeeds && (
+            <NeedPicker
+              selected={needs.value.map((n) => n.id)}
+              onClose={() => setPickingNeeds(false)}
+              onSave={async (ids) => {
+                needs.onChange(needsByIds(ids))
+                setError(null)
+              }}
+            />
+          )}
+        </div>
+      )}
 
       <label className="field">
         <span>Not</span>
@@ -228,7 +300,7 @@ export function draftToBody(d: ItemDraft) {
     title: d.title.trim(),
     price: d.price.trim() === '' ? null : d.price.trim(),
     quantity: d.quantity,
-    image_url: d.image_url.trim(),
+    photos: d.photos,
     store: d.store.trim(),
     notes: d.notes,
   }

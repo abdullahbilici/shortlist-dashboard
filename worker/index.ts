@@ -240,9 +240,12 @@ async function photosOf(c: Context<Ctx>, itemIds: string, param: string): Promis
   const { results } = await c.env.DB.prepare(
     `SELECT image_url AS url FROM items WHERE id IN (${itemIds}) AND image_url LIKE '/api/images/%'
      UNION
+     SELECT p.value AS url FROM items, json_each(items.photos) p
+       WHERE items.id IN (${itemIds}) AND p.value LIKE '/api/images/%'
+     UNION
      SELECT image_url AS url FROM posts WHERE item_id IN (${itemIds}) AND image_url LIKE '/api/images/%'`,
   )
-    .bind(param, param)
+    .bind(param, param, param)
     .all<{ url: string }>()
   return results.map((r) => r.url)
 }
@@ -257,6 +260,7 @@ async function prunePhotos(c: Context<Ctx>, urls: string[]) {
         c.env.DB.prepare(
           `DELETE FROM images WHERE id = ?1
              AND NOT EXISTS (SELECT 1 FROM items WHERE image_url = '/api/images/' || ?1)
+             AND NOT EXISTS (SELECT 1 FROM items, json_each(items.photos) p WHERE p.value = '/api/images/' || ?1)
              AND NOT EXISTS (SELECT 1 FROM posts WHERE image_url = '/api/images/' || ?1)`,
         ).bind(id),
       ),
@@ -379,7 +383,7 @@ const frontOf = (n: number) =>
     UNION ALL SELECT sort FROM item_needs WHERE need_id = ?${n}))`
 
 /** `needs` with "decided" worked out: some plan has a candidate covering it (or someone set it by hand). */
-const PLAN_NEEDS = `(SELECT id, room_id, title, notes, sort, created_at, updated_at,
+const PLAN_NEEDS = `(SELECT id, room_id, title, notes, sort, created_at, updated_at, required,
     CASE WHEN status = 'done' THEN 'done'
          WHEN EXISTS (SELECT 1 FROM items i JOIN plan_items pi ON pi.item_id = i.id
                       WHERE ${covers('i', 'needs.id')} AND i.status != 'rejected') THEN 'decided'
@@ -410,7 +414,7 @@ function withCovers<T extends { covers?: unknown }>(row: T): T & { covers: strin
 }
 
 /** Needs a plan leaves open: not done, and no candidate for them in the plan (`p` is the plan). */
-const MISSING_NEEDS = `needs n WHERE n.status != 'done' AND NOT EXISTS (
+const MISSING_NEEDS = `needs n WHERE n.required = 1 AND n.status != 'done' AND NOT EXISTS (
     SELECT 1 FROM plan_items pi JOIN items i ON i.id = pi.item_id
     WHERE pi.plan_id = p.id AND ${covers('i', 'n.id')} AND i.status != 'rejected')`
 
@@ -709,11 +713,12 @@ app.post('/rooms/:id/needs', async (c) => {
     sort: (last?.s ?? -1) + 1,
     created_at: t,
     updated_at: t,
+    required: b.required === false || b.required === 0 ? 0 : 1,
   }
   await c.env.DB.prepare(
-    'INSERT INTO needs (id, room_id, title, notes, status, sort, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO needs (id, room_id, title, notes, status, sort, created_at, updated_at, required) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
   )
-    .bind(need.id, need.room_id, need.title, need.notes, need.status, need.sort, need.created_at, need.updated_at)
+    .bind(need.id, need.room_id, need.title, need.notes, need.status, need.sort, need.created_at, need.updated_at, need.required)
     .run()
   await log(c, { action: 'need_created', subject: need.title, context: room.name, link: `/n/${need.id}` })
   return c.json({ need })
@@ -744,6 +749,20 @@ app.get('/needs/:id', async (c) => {
   })
 })
 
+/** Every need with how many candidates it has, for the needs list (grouped by room on the client). */
+app.get('/needs', async (c) => {
+  const [rooms, needs] = await c.env.DB.batch([
+    c.env.DB.prepare('SELECT id, name, icon, sort, created_at FROM rooms ORDER BY sort, created_at'),
+    c.env.DB.prepare(
+      `SELECT n.*,
+         (SELECT COUNT(*) FROM ${MEMBERSHIP} m JOIN items i ON i.id = m.item_id
+            WHERE m.need_id = n.id AND i.status != 'rejected') AS item_count
+       FROM ${PLAN_NEEDS} n ORDER BY n.sort, n.created_at`,
+    ),
+  ])
+  return c.json({ rooms: rooms.results, needs: needs.results })
+})
+
 app.patch('/needs/:id', async (c) => {
   const id = c.req.param('id')
   const b = await body(c)
@@ -755,7 +774,8 @@ app.patch('/needs/:id', async (c) => {
   const status = rawStatus && NEED_STATUSES.includes(rawStatus) ? rawStatus : undefined
   const title = str(b.title, 120) || undefined
   const notes = str(b.notes, 5000)
-  await patch(c.env.DB, 'needs', id, { title, notes, status, updated_at: now() })
+  const required = typeof b.required === 'boolean' || typeof b.required === 'number' ? (b.required ? 1 : 0) : undefined
+  await patch(c.env.DB, 'needs', id, { title, notes, status, required, updated_at: now() })
   const subject = title ?? old.title
   const link = `/n/${id}`
   if (title && title !== old.title) await log(c, { action: 'renamed', subject, detail: old.title, context: 'need', link })
@@ -787,25 +807,48 @@ app.delete('/needs/:id', async (c) => {
 
 // ---------- items ----------
 
-app.post('/needs/:id/items', async (c) => {
-  const needId = c.req.param('id')
-  const b = await body(c)
+/** The stored photo list (JSON), falling back to the cover for rows from before photo lists. */
+function parsePhotos(raw: string | null | undefined, cover: string): string[] {
+  try {
+    const list = JSON.parse(raw ?? '[]')
+    if (Array.isArray(list) && list.length) return list.filter((u): u is string => typeof u === 'string')
+  } catch {
+    /* fall through */
+  }
+  return cover ? [cover] : []
+}
+
+/** Photo URLs from the body: uploaded photos or web images, cover first, at most 12. */
+function photoList(v: unknown): string[] | undefined {
+  if (!Array.isArray(v)) return undefined
+  return [...new Set(v.map(imageUrl).filter((u): u is string => !!u))].slice(0, 12)
+}
+
+/**
+ * Adds a candidate to the given needs (it is listed under the first one), at the front of each list.
+ * Returns null when a need does not exist.
+ */
+async function createItem(c: Context<Ctx>, needIds: string[], b: Record<string, unknown>) {
   const title = str(b.title, 200)
-  if (!title) return c.json({ error: 'Başlık gerekli' }, 400)
-  const need = await c.env.DB.prepare('SELECT id, title FROM needs WHERE id = ?').bind(needId).first<{ title: string }>()
-  if (!need) return c.json({ error: 'İhtiyaç bulunamadı' }, 404)
+  if (!title) return { error: 'Başlık gerekli' as const }
+  const ids = [...new Set(needIds)].slice(0, 100)
+  if (!ids.length) return { error: 'En az bir ihtiyaç seç' as const }
+  const known = (
+    await c.env.DB.prepare(`SELECT id, title FROM needs WHERE id IN (${ids.map(() => '?').join(', ')})`)
+      .bind(...ids)
+      .all<{ id: string; title: string }>()
+  ).results
+  if (known.length !== ids.length) return { error: 'İhtiyaç bulunamadı' as const }
   const url = httpUrl(b.url) ?? ''
+  const photos = photoList(b.photos) ?? (imageUrl(b.image_url) ? [imageUrl(b.image_url)!] : [])
   const t = now()
-  // new candidates go to the front of the list
-  const first = await c.env.DB.prepare(`SELECT ${frontOf(1)} + 1 AS s`)
-    .bind(needId)
-    .first<{ s: number }>()
+  const first = await c.env.DB.prepare(`SELECT ${frontOf(1)} AS s`).bind(ids[0]).first<{ s: number }>()
   const item = {
     id: newId(),
-    need_id: needId,
+    need_id: ids[0],
     title,
     url,
-    image_url: imageUrl(b.image_url) ?? '',
+    image_url: photos[0] ?? '',
     price: price(b.price) ?? null,
     quantity: quantity(b.quantity) ?? 1,
     currency: str(b.currency, 8) || 'TRY',
@@ -815,16 +858,40 @@ app.post('/needs/:id/items', async (c) => {
     created_by: actor(c, b),
     created_at: t,
     updated_at: t,
-    sort: (first?.s ?? 1) - 1,
+    sort: first?.s ?? 0,
+    photos: JSON.stringify(photos),
   }
-  await c.env.DB.prepare(
-    `INSERT INTO items (id, need_id, title, url, image_url, price, quantity, currency, store, notes, status, created_by, created_at, updated_at, sort)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(...Object.values(item))
-    .run()
-  await log(c, { action: 'item_created', subject: item.title, context: need.title, link: `/i/${item.id}` })
-  return c.json({ item })
+  const db = c.env.DB
+  await db.batch([
+    db.prepare(
+      `INSERT INTO items (id, need_id, title, url, image_url, price, quantity, currency, store, notes, status, created_by, created_at, updated_at, sort, photos)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(...Object.values(item)),
+    ...ids
+      .slice(1)
+      .map((n) =>
+        db.prepare(`INSERT OR IGNORE INTO item_needs (item_id, need_id, sort) VALUES (?1, ?2, ${frontOf(2)})`).bind(item.id, n),
+      ),
+  ])
+  const context = known.find((n) => n.id === ids[0])?.title ?? ''
+  await log(c, { action: 'item_created', subject: item.title, context, link: `/i/${item.id}` })
+  return { item: { ...item, photos } }
+}
+
+app.post('/needs/:id/items', async (c) => {
+  const b = await body(c)
+  const res = await createItem(c, [c.req.param('id')], b)
+  if ('error' in res) return c.json({ error: res.error }, 400)
+  return c.json({ item: res.item })
+})
+
+/** A new candidate in one or more needs (`need_ids`), e.g. added from the dashboard. */
+app.post('/items', async (c) => {
+  const b = await body(c)
+  const ids = Array.isArray(b.need_ids) ? b.need_ids.filter((v): v is string => typeof v === 'string') : []
+  const res = await createItem(c, ids, b)
+  if ('error' in res) return c.json({ error: res.error }, 400)
+  return c.json({ item: res.item })
 })
 
 app.get('/items', async (c) => {
@@ -837,8 +904,13 @@ app.get('/items', async (c) => {
 
 app.get('/items/:id', async (c) => {
   const id = c.req.param('id')
-  const item = await c.env.DB.prepare(`SELECT * FROM ${PLAN_ITEMS} i WHERE id = ?`).bind(id).first<{ need_id: string }>()
-  if (!item) return c.json({ error: 'Aday bulunamadı' }, 404)
+  const row = await c.env.DB.prepare(
+    `SELECT i.*, (SELECT photos FROM items WHERE id = i.id) AS photos FROM ${PLAN_ITEMS} i WHERE id = ?`,
+  )
+    .bind(id)
+    .first<{ need_id: string; photos: string; image_url: string }>()
+  if (!row) return c.json({ error: 'Aday bulunamadı' }, 404)
+  const item = { ...row, photos: parsePhotos(row.photos, row.image_url) }
   const need = await c.env.DB.prepare('SELECT id, title, room_id FROM needs WHERE id = ?')
     .bind(item.need_id)
     .first<{ room_id: string }>()
@@ -924,21 +996,37 @@ app.patch('/items/:id', async (c) => {
   const b = await body(c)
   const old = await c.env.DB.prepare(
     `SELECT i.title, i.status, i.image_url, i.need_id, n.title AS need_title,
-       (SELECT status FROM items WHERE id = i.id) AS stored_status
+       (SELECT status FROM items WHERE id = i.id) AS stored_status,
+       (SELECT photos FROM items WHERE id = i.id) AS photos
      FROM ${PLAN_ITEMS} i LEFT JOIN needs n ON n.id = i.need_id WHERE i.id = ?`,
   )
     .bind(id)
-    .first<{ title: string; status: string; image_url: string; need_id: string; need_title: string | null; stored_status: string }>()
+    .first<{
+      title: string
+      status: string
+      image_url: string
+      need_id: string
+      need_title: string | null
+      stored_status: string
+      photos: string
+    }>()
   if (!old) return c.json({ error: 'Aday bulunamadı' }, 404)
   const rawStatus = str(b.status, 20)
   // "chosen" comes from being in a plan and cannot be set by hand
   const status = rawStatus && MANUAL_ITEM_STATUSES.includes(rawStatus) ? rawStatus : undefined
   // a rejected candidate leaves every plan
   if (status === 'rejected') await c.env.DB.prepare('DELETE FROM plan_items WHERE item_id = ?').bind(id).run()
+  // photos: the whole list (cover first); an image_url alone (older clients) replaces the cover
+  const oldPhotos = parsePhotos(old.photos, old.image_url)
+  const single = imageUrl(b.image_url)
+  const photos =
+    photoList(b.photos) ??
+    (single !== undefined ? [...(single ? [single] : []), ...oldPhotos.filter((u) => u !== old.image_url)] : undefined)
   await patch(c.env.DB, 'items', id, {
     title: str(b.title, 200) || undefined,
     url: httpUrl(b.url),
-    image_url: imageUrl(b.image_url),
+    image_url: photos ? (photos[0] ?? '') : undefined,
+    photos: photos ? JSON.stringify(photos) : undefined,
     price: price(b.price),
     quantity: quantity(b.quantity),
     store: str(b.store, 80),
@@ -946,9 +1034,8 @@ app.patch('/items/:id', async (c) => {
     status,
     updated_at: now(),
   })
-  // a replaced or removed uploaded photo is no longer needed
-  const newImage = imageUrl(b.image_url)
-  if (newImage !== undefined && newImage !== old.image_url) await prunePhotos(c, [old.image_url])
+  // replaced or removed uploaded photos are no longer needed
+  if (photos) await prunePhotos(c, oldPhotos.filter((u) => !photos.includes(u)))
   if (status && status !== old.stored_status) {
     const subject = str(b.title, 200) || old.title
     await log(c, { action: 'item_status', subject, context: old.need_title ?? '', detail: status, link: `/i/${id}` })

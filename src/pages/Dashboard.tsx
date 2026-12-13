@@ -9,6 +9,7 @@ import { Link, navigate } from '../router'
 import { SortableItem, SortableList, useOrderedList } from '../components/Sortable'
 import { useContextMenu } from '../components/ContextMenu'
 import { ActivityBell } from '../components/ActivityPanel'
+import { AddItemSheet } from '../components/AddItem'
 
 export function RoomEditor({ room, onClose, onSaved }: { room?: Room; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(room?.name ?? '')
@@ -73,6 +74,7 @@ export function RoomEditor({ room, onClose, onSaved }: { room?: Room; onClose: (
 export function Dashboard() {
   const { data, error, reload } = useData<{ rooms: Room[] }>('/rooms')
   const [adding, setAdding] = useState(false)
+  const [addingItem, setAddingItem] = useState(false)
   const menu = useContextMenu()
 
   const [rooms, setRooms] = useOrderedList(data?.rooms)
@@ -84,7 +86,17 @@ export function Dashboard() {
 
   return (
     <>
-      <TopBar actions={<ActivityBell />} />
+      <TopBar
+        actions={
+          <>
+            <button type="button" className="btn primary sm topbar-add" onClick={() => setAddingItem(true)}>
+              <Plus size={16} />
+              Aday ekle
+            </button>
+            <ActivityBell />
+          </>
+        }
+      />
       <main className="page">
         {error && <ErrorBox message={error} onRetry={reload} />}
         {!data && !error && <Loading />}
@@ -92,10 +104,16 @@ export function Dashboard() {
           <>
             <div className="section-head first">
               <h2>Odalar</h2>
-              <Link to="/urunler" className="section-link">
-                Tüm adaylar
-                <ArrowRight size={15} />
-              </Link>
+              <span className="section-links">
+                <Link to="/ihtiyaclar" className="section-link">
+                  İhtiyaç listesi
+                  <ArrowRight size={15} />
+                </Link>
+                <Link to="/urunler" className="section-link">
+                  Tüm adaylar
+                  <ArrowRight size={15} />
+                </Link>
+              </span>
             </div>
             <SortableList items={rooms} layout="grid" onReorder={reorder}>
               <div className="room-grid">
@@ -142,6 +160,7 @@ export function Dashboard() {
       </main>
       {menu.element}
       {adding && <RoomEditor onClose={() => setAdding(false)} onSaved={reload} />}
+      {addingItem && <AddItemSheet onClose={() => setAddingItem(false)} />}
     </>
   )
 }
