@@ -2420,3 +2420,7 @@ html.kb-open .login { padding-top: calc(env(safe-area-inset-top) + 12px); paddin
 .need-picker-room.closed .builder-room-chevron { transform: rotate(-90deg); }
 .need-picker-count { color: var(--accent); font-weight: 600; }
 .need-picker-room:not(.closed) { margin-bottom: 8px; }
+
+/* plan page search: one line with the filter, full width on phones */
+.builder-search { flex: 1; min-width: 220px; max-width: 520px; }
+@media (max-width: 559px) { .builder-search { max-width: none; flex-basis: 100%; } }

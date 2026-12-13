@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, Circle, CircleCheck, ClipboardList, Copy, Heart, HeartOff, PackageCheck, Pencil, Plus, Undo2 } from 'lucide-react'
+import { Check, ChevronDown, Circle, CircleCheck, ClipboardList, Copy, Heart, HeartOff, PackageCheck, Pencil, Plus, Search, Undo2, X } from 'lucide-react'
 import { api, DATA_CHANGED, type Item, type Plan } from '../api'
 import { useContextMenu } from '../components/ContextMenu'
 import { PlanEditor } from '../components/Plans'
@@ -13,6 +13,8 @@ import { currentSnapshot } from '../sync'
 import type { Snapshot } from '../snapshot'
 
 type Filter = 'missing' | 'all'
+
+const norm = (s: string) => s.toLocaleLowerCase('tr-TR')
 
 /** The latest on-device snapshot, refreshed whenever new data arrives. */
 function useSnapshot() {
@@ -66,6 +68,10 @@ export function PlanBuilder({ id }: { id: string }) {
   const model = useModel(snap)
   const plan = snap?.plans?.find((p) => p.id === id)
   const [filter, setFilter] = useState<Filter>('all')
+  // search across needs (and their rooms) and candidates (name, store)
+  const [query, setQuery] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
+  const q = norm(query.trim())
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [loaded, setLoaded] = useState(false)
   const [current, setCurrent] = useState<string>(() => new URLSearchParams(location.search).get('n') ?? '')
@@ -117,7 +123,19 @@ export function PlanBuilder({ id }: { id: string }) {
   }, [picked, model])
 
   const isOpen = (n: { id: string; status: string; required?: number }) => n.required !== 0 && n.status !== 'done' && !covered.has(n.id)
-  const shown = useMemo(() => (model ? model.needs.filter((n) => filter === 'all' || isOpen(n)) : []), [model, filter, covered])
+  const needMatches = (n: { title: string; room_id: string }) =>
+    !q || norm(n.title).includes(q) || norm(model?.rooms.find((r) => r.id === n.room_id)?.name ?? '').includes(q)
+  const itemMatches = (i: { title: string; store?: unknown }) =>
+    !q || norm(i.title).includes(q) || norm(String(i.store ?? '')).includes(q)
+  const shown = useMemo(
+    () =>
+      model
+        ? model.needs
+            .filter((n) => filter === 'all' || isOpen(n))
+            .filter((n) => needMatches(n) || (model.itemsOf.get(n.id) ?? []).some(itemMatches))
+        : [],
+    [model, filter, covered, q],
+  )
   const ordered = useMemo(
     () => (model ? model.rooms.flatMap((r) => shown.filter((n) => n.room_id === r.id)) : []),
     [model, shown],
@@ -125,9 +143,11 @@ export function PlanBuilder({ id }: { id: string }) {
 
   // start on the asked need, else the first one in the list
   useEffect(() => {
-    if (!model || !loaded || (current && model.needById.has(current))) return
-    setCurrent(ordered[0]?.id ?? '')
-  }, [model, loaded, ordered, current])
+    if (!model || !loaded) return
+    // while searching, stay on a need the search shows
+    if (q ? ordered.some((n) => n.id === current) : current && model.needById.has(current)) return
+    if (ordered[0]) setCurrent(ordered[0].id)
+  }, [model, loaded, ordered, current, q])
 
   // keep the chosen need in view in the needs list
   useEffect(() => {
@@ -155,6 +175,11 @@ export function PlanBuilder({ id }: { id: string }) {
       if (!k || e.metaKey || e.ctrlKey || e.altKey) return
       if (el?.closest?.('input, textarea, select, [contenteditable="true"]')) return
       if (document.querySelector('.sheet-backdrop, .menu-layer')) return
+      if (e.key === '/') {
+        e.preventDefault()
+        searchRef.current?.focus()
+        return
+      }
       const step = (list: string[], from: string, by: number) => list[(list.indexOf(from) + by + list.length) % list.length]
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         if (!k.needs.length) return
@@ -209,7 +234,10 @@ export function PlanBuilder({ id }: { id: string }) {
   const room = need && model.rooms.find((r) => r.id === need.room_id)
   // the plan's picks for this need come first
   const candidates = need
-    ? [...(model.itemsOf.get(need.id) ?? [])].sort((a, b) => Number(picked.has(b.id)) - Number(picked.has(a.id)))
+    ? [...(model.itemsOf.get(need.id) ?? [])]
+        // a search that matched candidates (not the need itself) shows just those
+        .filter((i) => needMatches(need) || itemMatches(i))
+        .sort((a, b) => Number(picked.has(b.id)) - Number(picked.has(a.id)))
     : []
 
   const planItems = [...picked].map((i) => snap.items.find((x) => x.id === i)).filter((i) => !!i && i.status !== 'rejected')
@@ -255,7 +283,7 @@ export function PlanBuilder({ id }: { id: string }) {
   }
 
   keys.current = {
-    needs: ordered.filter((n) => !closed.has(n.room_id)).map((n) => n.id),
+    needs: ordered.filter((n) => q || !closed.has(n.room_id)).map((n) => n.id),
     current,
     cards: candidates.map((i) => i.id),
     focus,
@@ -284,6 +312,27 @@ export function PlanBuilder({ id }: { id: string }) {
         <Progress value={bought} total={planItems.length} />
 
         <div className="builder-head">
+          <label className="search builder-search">
+            <Search size={16} aria-hidden />
+            <input
+              ref={searchRef}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setQuery('')
+                  searchRef.current?.blur()
+                }
+              }}
+              placeholder="İhtiyaç ya da aday ara"
+              aria-label="Planda ara"
+            />
+            {query && (
+              <button type="button" className="search-clear" onClick={() => setQuery('')} aria-label="Aramayı temizle">
+                <X size={14} strokeWidth={2.5} />
+              </button>
+            )}
+          </label>
           <div className="fact-pills" role="radiogroup" aria-label="Gösterilen ihtiyaçlar">
             <button type="button" role="radio" aria-checked={filter === 'all'} className={`pill ${filter === 'all' ? 'on' : ''}`} onClick={() => setFilter('all')}>
               Hepsi
@@ -306,7 +355,7 @@ export function PlanBuilder({ id }: { id: string }) {
               const list = shown.filter((n) => n.room_id === r.id)
               if (!list.length) return null
               return (
-                <div key={r.id} className={`builder-room ${closed.has(r.id) ? 'closed' : ''}`}>
+                <div key={r.id} className={`builder-room ${closed.has(r.id) && !q ? 'closed' : ''}`}>
                   <button
                     type="button"
                     className="builder-room-head"
@@ -337,7 +386,7 @@ export function PlanBuilder({ id }: { id: string }) {
                 </div>
               )
             })}
-            {!shown.length && <p className="empty-note">Eksik ihtiyaç kalmadı.</p>}
+            {!shown.length && <p className="empty-note">{q ? 'Eşleşen ihtiyaç ya da aday yok.' : 'Eksik ihtiyaç kalmadı.'}</p>}
           </nav>
 
           <section className="builder-items" aria-live="polite">
