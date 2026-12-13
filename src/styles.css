@@ -2290,18 +2290,6 @@ html.kb-open .login { padding-top: calc(env(safe-area-inset-top) + 12px); paddin
 @media (max-width: 559px) { .builder-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; } }
 
 .builder-card { position: relative; }
-.builder-card-main {
-  display: grid;
-  gap: 4px;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
 .builder-card-image {
   position: relative;
   display: block;
@@ -2341,23 +2329,6 @@ html.kb-open .login { padding-top: calc(env(safe-area-inset-top) + 12px); paddin
 }
 .builder-card-also { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .builder-card-price { font-weight: 650; }
-.builder-card-open {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: rgb(0 0 0 / 0.45);
-  color: #fff;
-  opacity: 0;
-  transition: opacity 0.12s;
-}
-.builder-card:hover .builder-card-open { opacity: 1; }
-@media (hover: none) { .builder-card-open { opacity: 1; } }
-
 .builder-bar {
   position: fixed;
   left: 0;
@@ -2414,3 +2385,10 @@ html.kb-open .login { padding-top: calc(env(safe-area-inset-top) + 12px); paddin
 @media (max-width: 759px) {
   .builder-room-head { display: none; }
 }
+
+/* plan page cards: the photo and text open the candidate; the round button puts it in or takes it out */
+.builder-card-link { display: block; width: 100%; height: 100%; }
+.builder-card-image .builder-card-check { border: 0; cursor: pointer; }
+.builder-card-image .builder-card-check:hover { transform: scale(1.06); }
+.builder-card-text { display: grid; gap: 4px; color: inherit; }
+.builder-card-text:hover .builder-card-title { color: var(--accent); }

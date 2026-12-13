@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUpRight, Check, ChevronDown, Circle, CircleCheck, ClipboardList, Copy, Heart, Plus } from 'lucide-react'
-import { api, DATA_CHANGED, type Plan } from '../api'
+import { Check, ChevronDown, Circle, CircleCheck, ClipboardList, Copy, Heart, Pencil, Plus } from 'lucide-react'
+import { api, DATA_CHANGED, type Item, type Plan } from '../api'
+import { useContextMenu } from '../components/ContextMenu'
+import { draftFrom, draftToBody, ItemForm } from '../components/ItemForm'
 import { PlanEditor } from '../components/Plans'
 import { browseState } from '../components/SiblingNav'
 import { AddItemSheet } from '../components/AddItem'
-import { Progress, Thumb, TopBar } from '../components/ui'
+import { Progress, Sheet, Thumb, TopBar } from '../components/ui'
 import { formatPrice } from '../format'
 import { RoomIcon } from '../icons'
 import { Link } from '../router'
@@ -24,15 +26,17 @@ function useSnapshot() {
   return snap
 }
 
-const photoOf = (raw: unknown, cover: string) => {
+/** A candidate's photos (stored as a JSON list), falling back to its cover. */
+const photoList = (raw: unknown, cover: string): string[] => {
   try {
     const list = JSON.parse(typeof raw === 'string' ? raw : '[]')
-    if (Array.isArray(list) && list.length) return String(list[0])
+    if (Array.isArray(list) && list.length) return list.map(String)
   } catch {
     /* fall through */
   }
-  return cover
+  return cover ? [cover] : []
 }
+const photoOf = (raw: unknown, cover: string) => photoList(raw, cover)[0] ?? ''
 
 /** Rooms with their needs, every need with its candidates, from the on-device copy. */
 function useModel(snap: Snapshot | null) {
@@ -68,6 +72,8 @@ export function PlanBuilder({ id }: { id: string }) {
   const [current, setCurrent] = useState<string>(() => new URLSearchParams(location.search).get('n') ?? '')
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<'edit' | 'copy' | null>(null)
+  const [editingItem, setEditingItem] = useState<string | null>(null)
+  const menu = useContextMenu()
   const busy = useRef(new Set<string>())
   // rooms folded shut in the needs list, remembered per plan on this device
   const closedKey = `hd_plan_rooms_closed_${id}`
@@ -290,25 +296,44 @@ export function PlanBuilder({ id }: { id: string }) {
                         .map((n) => model.needById.get(n)?.title)
                         .filter(Boolean)
                       return (
-                        <div key={i.id} className={`builder-card ${on ? 'on' : ''}`}>
-                          <button type="button" className="builder-card-main" aria-pressed={on} onClick={() => toggle(i.id)}>
-                            <span className="builder-card-image">
+                        <div
+                          key={i.id}
+                          className={`builder-card ${on ? 'on' : ''}`}
+                          {...menu.trigger({
+                            title: i.title,
+                            href: `/i/${i.id}`,
+                            actions: [{ label: 'Düzenle', icon: Pencil, onSelect: () => setEditingItem(i.id) }],
+                            deleteLabel: 'Adayı sil',
+                            onDelete: async () => {
+                              await api(`/items/${i.id}`, { method: 'DELETE' })
+                            },
+                          })}
+                        >
+                          <div className="builder-card-image">
+                            <Link to={`/i/${i.id}`} state={browse} className="builder-card-link" aria-label={`${i.title} sayfasını aç`}>
                               <Thumb src={photoOf(i.photos, i.image_url)} alt="" />
-                              <span className="builder-card-check">{on ? <Check size={16} strokeWidth={3} /> : <Plus size={16} strokeWidth={2.5} />}</span>
-                              {i.status === 'favorite' && (
-                                <span className="builder-card-fav" aria-label="Favori">
-                                  <Heart size={13} fill="currentColor" />
-                                </span>
-                              )}
-                            </span>
+                            </Link>
+                            <button
+                              type="button"
+                              className="builder-card-check"
+                              aria-pressed={on}
+                              aria-label={on ? 'Plandan çıkar' : 'Plana ekle'}
+                              onClick={() => toggle(i.id)}
+                            >
+                              {on ? <Check size={16} strokeWidth={3} /> : <Plus size={16} strokeWidth={2.5} />}
+                            </button>
+                            {i.status === 'favorite' && (
+                              <span className="builder-card-fav" aria-label="Favori">
+                                <Heart size={13} fill="currentColor" />
+                              </span>
+                            )}
+                          </div>
+                          <Link to={`/i/${i.id}`} state={browse} className="builder-card-text">
                             <span className="builder-card-title">{i.title}</span>
                             {!!others.length && <span className="builder-card-also">+ {others.join(', ')}</span>}
                             <span className="builder-card-price tnum">
                               {formatPrice((i.price ?? 0) * (i.quantity ?? 1)) || 'Fiyat yok'}
                             </span>
-                          </button>
-                          <Link to={`/i/${i.id}`} state={browse} className="builder-card-open" aria-label="Adayı aç">
-                            <ArrowUpRight size={15} />
                           </Link>
                         </div>
                       )
@@ -338,6 +363,28 @@ export function PlanBuilder({ id }: { id: string }) {
       </div>
 
       {adding && need && <AddItemSheet needIds={[need.id]} onClose={() => setAdding(false)} onAdded={() => {}} />}
+      {menu.element}
+      {editingItem && (() => {
+        const raw = snap.items.find((x) => x.id === editingItem)
+        if (!raw) return null
+        const item = { ...raw, photos: photoList(raw.photos, raw.image_url) } as unknown as Item
+        return (
+          <Sheet title="Adayı düzenle" onClose={() => setEditingItem(null)}>
+            <ItemForm
+              initial={draftFrom(item)}
+              submitLabel="Kaydet"
+              onSubmit={async (d) => {
+                await api(`/items/${item.id}`, { method: 'PATCH', body: draftToBody(d) })
+                setEditingItem(null)
+              }}
+              onDelete={async () => {
+                await api(`/items/${item.id}`, { method: 'DELETE' })
+                setEditingItem(null)
+              }}
+            />
+          </Sheet>
+        )
+      })()}
       {editing && (
         <PlanEditor
           plan={editing === 'edit' ? (plan as unknown as Plan) : undefined}
