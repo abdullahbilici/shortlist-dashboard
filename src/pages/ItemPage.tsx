@@ -7,8 +7,8 @@ import { uploadPhoto, usePasteImage } from '../image'
 import { PhotoSource } from '../components/PhotoSource'
 import { SiblingButtons, useSiblingNav, type BrowseList, type Sibling } from '../components/SiblingNav'
 import { api, getName, useData, type Item, type ItemStatus, type Need, type Post, type Room } from '../api'
-import { ConfirmButton, ErrorBox, Linkify, Loading, Sheet, Thumb, TopBar } from '../components/ui'
-import { draftFrom, draftToBody, ItemForm } from '../components/ItemForm'
+import { ConfirmButton, ErrorBox, Linkify, Loading, Thumb, TopBar } from '../components/ui'
+import { EditItemSheet } from '../components/AddItem'
 import { formatPrice, hostOf, lineTotal, timeAgo } from '../format'
 import { ITEM_STATUS, ITEM_STATUS_ORDER } from '../icons'
 import { navigate } from '../router'
@@ -326,21 +326,13 @@ export function ItemPage({ id }: { id: string }) {
       </main>
 
       {editing && data && (
-        <Sheet title="Adayı düzenle" onClose={() => setEditing(false)}>
-          <ItemForm
-            initial={draftFrom(data.item)}
-            submitLabel="Kaydet"
-            onSubmit={async (d) => {
-              await api(`/items/${id}`, { method: 'PATCH', body: draftToBody(d) })
-              setEditing(false)
-              reload()
-            }}
-            onDelete={async () => {
-              await api(`/items/${id}`, { method: 'DELETE' })
-              navigate(`/n/${data.need.id}`, true)
-            }}
-          />
-        </Sheet>
+        <EditItemSheet
+          item={data.item}
+          needIds={(data.needs ?? [data.need]).map((n) => n.id)}
+          onClose={() => setEditing(false)}
+          onSaved={reload}
+          onDeleted={() => navigate(`/n/${data.need.id}`, true)}
+        />
       )}
     </>
   )

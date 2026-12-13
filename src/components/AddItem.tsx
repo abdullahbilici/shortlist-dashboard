@@ -39,3 +39,44 @@ export function AddItemSheet({
     </Sheet>
   )
 }
+
+/**
+ * Editing a candidate, including which needs it is in (at least one), so a set can be put into more
+ * needs from wherever it is edited.
+ */
+export function EditItemSheet({
+  item,
+  needIds,
+  onClose,
+  onSaved,
+  onDeleted,
+}: {
+  item: Item
+  needIds: string[]
+  onClose: () => void
+  onSaved?: () => void
+  onDeleted?: () => void
+}) {
+  const [needs, setNeeds] = useState<CoveredNeed[]>(() => needsByIds(needIds))
+  return (
+    <Sheet title="Adayı düzenle" onClose={onClose}>
+      <ItemForm
+        initial={draftFrom(item)}
+        submitLabel="Kaydet"
+        needs={{ value: needs, onChange: setNeeds }}
+        onSubmit={async (d) => {
+          await api(`/items/${item.id}`, { method: 'PATCH', body: draftToBody(d) })
+          const ids = needs.map((n) => n.id)
+          if (ids.join() !== needIds.join()) await api(`/items/${item.id}/needs`, { method: 'PUT', body: { need_ids: ids } })
+          onClose()
+          onSaved?.()
+        }}
+        onDelete={async () => {
+          await api(`/items/${item.id}`, { method: 'DELETE' })
+          onClose()
+          onDeleted?.()
+        }}
+      />
+    </Sheet>
+  )
+}

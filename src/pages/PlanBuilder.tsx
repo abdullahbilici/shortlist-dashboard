@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, Circle, CircleCheck, ClipboardList, Copy, Heart, Pencil, Plus } from 'lucide-react'
+import { Check, ChevronDown, Circle, CircleCheck, ClipboardList, Copy, Heart, HeartOff, PackageCheck, Pencil, Plus, Undo2 } from 'lucide-react'
 import { api, DATA_CHANGED, type Item, type Plan } from '../api'
 import { useContextMenu } from '../components/ContextMenu'
-import { draftFrom, draftToBody, ItemForm } from '../components/ItemForm'
 import { PlanEditor } from '../components/Plans'
 import { browseState } from '../components/SiblingNav'
-import { AddItemSheet } from '../components/AddItem'
-import { Progress, Sheet, Thumb, TopBar } from '../components/ui'
+import { AddItemSheet, EditItemSheet } from '../components/AddItem'
+import { Progress, Thumb, TopBar } from '../components/ui'
 import { formatPrice } from '../format'
 import { RoomIcon } from '../icons'
 import { Link } from '../router'
@@ -133,7 +132,66 @@ export function PlanBuilder({ id }: { id: string }) {
   // keep the chosen need in view in the needs list
   useEffect(() => {
     stripRef.current?.querySelector<HTMLElement>('.builder-need.on')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+    setFocus('')
   }, [current])
+
+  // keyboard (wide screens): ↑/↓ needs, ←/→ candidates, space puts the highlighted one in or out, enter opens it
+  // the highlighted candidate, by id so it stays on the same card when the order changes
+  const [focus, setFocus] = useState('')
+  const [kbActive, setKbActive] = useState(false)
+  const kbActiveRef = useRef(false)
+  kbActiveRef.current = kbActive
+  const keys = useRef<{
+    needs: string[]
+    current: string
+    cards: string[]
+    focus: string
+    toggle: (itemId: string) => void
+  } | null>(null)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const k = keys.current
+      const el = e.target as HTMLElement | null
+      if (!k || e.metaKey || e.ctrlKey || e.altKey) return
+      if (el?.closest?.('input, textarea, select, [contenteditable="true"]')) return
+      if (document.querySelector('.sheet-backdrop, .menu-layer')) return
+      const step = (list: string[], from: string, by: number) => list[(list.indexOf(from) + by + list.length) % list.length]
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!k.needs.length) return
+        e.preventDefault()
+        setKbActive(true)
+        setCurrent(step(k.needs, k.current, e.key === 'ArrowDown' ? 1 : -1))
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        if (!k.cards.length) return
+        e.preventDefault()
+        setKbActive(true)
+        const at = k.cards.indexOf(k.focus)
+        const by = e.key === 'ArrowRight' ? 1 : -1
+        setFocus(at < 0 ? k.cards[by > 0 ? 0 : k.cards.length - 1] : k.cards[(at + by + k.cards.length) % k.cards.length])
+      } else if (e.key === ' ' && k.cards.length) {
+        e.preventDefault()
+        setKbActive(true)
+        const target = k.cards.includes(k.focus) ? k.focus : k.cards[0]
+        setFocus(target)
+        k.toggle(target)
+      } else if (e.key === 'Enter' && kbActiveRef.current && k.cards.length) {
+        e.preventDefault()
+        document.querySelector<HTMLAnchorElement>('.builder-card.kb .builder-card-link')?.click()
+      }
+    }
+    // the highlight is for the keyboard only; touching or clicking hides it again
+    const onPointer = () => setKbActive(false)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('pointerdown', onPointer)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', onPointer)
+    }
+  }, [])
+  // the highlighted card stays in view
+  useEffect(() => {
+    if (kbActive) document.querySelector('.builder-card.kb')?.scrollIntoView({ block: 'nearest' })
+  }, [focus, kbActive, current])
 
   if (!snap || !model) return <TopBar />
   if (!plan) {
@@ -186,6 +244,22 @@ export function PlanBuilder({ id }: { id: string }) {
     } finally {
       busy.current.delete(itemId)
     }
+  }
+
+  async function setStatus(itemId: string, status: string) {
+    try {
+      await api(`/items/${itemId}`, { method: 'PATCH', body: { status } })
+    } catch (e) {
+      alert((e as Error).message)
+    }
+  }
+
+  keys.current = {
+    needs: ordered.filter((n) => !closed.has(n.room_id)).map((n) => n.id),
+    current,
+    cards: candidates.map((i) => i.id),
+    focus,
+    toggle,
   }
 
   return (
@@ -271,9 +345,15 @@ export function PlanBuilder({ id }: { id: string }) {
               <>
                 <div className="builder-items-head">
                   <div>
-                    <p className="eyebrow">{room?.name}</p>
+                    {room && (
+                      <Link to={`/r/${room.id}`} className="eyebrow builder-room-link">
+                        {room.name}
+                      </Link>
+                    )}
                     <h2>
-                      {need.title}
+                      <Link to={`/n/${need.id}`} className="builder-need-link">
+                        {need.title}
+                      </Link>
                       {need.required === 0 && <span className="builder-optional">opsiyonel</span>}
                     </h2>
                   </div>
@@ -298,11 +378,19 @@ export function PlanBuilder({ id }: { id: string }) {
                       return (
                         <div
                           key={i.id}
-                          className={`builder-card ${on ? 'on' : ''}`}
+                          className={`builder-card ${on ? 'on' : ''} ${kbActive && i.id === (focus || candidates[0]?.id) ? 'kb' : ''}`}
                           {...menu.trigger({
                             title: i.title,
                             href: `/i/${i.id}`,
-                            actions: [{ label: 'Düzenle', icon: Pencil, onSelect: () => setEditingItem(i.id) }],
+                            actions: [
+                              { label: 'Düzenle', icon: Pencil, onSelect: () => setEditingItem(i.id) },
+                              i.status === 'favorite'
+                                ? { label: 'Favoriden çıkar', icon: HeartOff, onSelect: () => setStatus(i.id, 'candidate') }
+                                : { label: 'Favori yap', icon: Heart, onSelect: () => setStatus(i.id, 'favorite') },
+                              i.status === 'bought'
+                                ? { label: 'Alındı işaretini kaldır', icon: Undo2, onSelect: () => setStatus(i.id, 'candidate') }
+                                : { label: 'Alındı olarak işaretle', icon: PackageCheck, onSelect: () => setStatus(i.id, 'bought') },
+                            ],
                             deleteLabel: 'Adayı sil',
                             onDelete: async () => {
                               await api(`/items/${i.id}`, { method: 'DELETE' })
@@ -322,6 +410,7 @@ export function PlanBuilder({ id }: { id: string }) {
                             >
                               {on ? <Check size={16} strokeWidth={3} /> : <Plus size={16} strokeWidth={2.5} />}
                             </button>
+                            {i.status === 'bought' && <span className="builder-card-bought">Alındı</span>}
                             {i.status === 'favorite' && (
                               <span className="builder-card-fav" aria-label="Favori">
                                 <Heart size={13} fill="currentColor" />
@@ -364,27 +453,15 @@ export function PlanBuilder({ id }: { id: string }) {
 
       {adding && need && <AddItemSheet needIds={[need.id]} onClose={() => setAdding(false)} onAdded={() => {}} />}
       {menu.element}
-      {editingItem && (() => {
-        const raw = snap.items.find((x) => x.id === editingItem)
-        if (!raw) return null
-        const item = { ...raw, photos: photoList(raw.photos, raw.image_url) } as unknown as Item
-        return (
-          <Sheet title="Adayı düzenle" onClose={() => setEditingItem(null)}>
-            <ItemForm
-              initial={draftFrom(item)}
-              submitLabel="Kaydet"
-              onSubmit={async (d) => {
-                await api(`/items/${item.id}`, { method: 'PATCH', body: draftToBody(d) })
-                setEditingItem(null)
-              }}
-              onDelete={async () => {
-                await api(`/items/${item.id}`, { method: 'DELETE' })
-                setEditingItem(null)
-              }}
-            />
-          </Sheet>
-        )
-      })()}
+      {editingItem &&
+        (() => {
+          const raw = snap.items.find((x) => x.id === editingItem)
+          if (!raw) return null
+          const item = { ...raw, photos: photoList(raw.photos, raw.image_url) } as unknown as Item
+          return (
+            <EditItemSheet item={item} needIds={model.needsOf.get(item.id) ?? [item.need_id]} onClose={() => setEditingItem(null)} />
+          )
+        })()}
       {editing && (
         <PlanEditor
           plan={editing === 'edit' ? (plan as unknown as Plan) : undefined}

@@ -2392,3 +2392,31 @@ html.kb-open .login { padding-top: calc(env(safe-area-inset-top) + 12px); paddin
 .builder-card-image .builder-card-check:hover { transform: scale(1.06); }
 .builder-card-text { display: grid; gap: 4px; color: inherit; }
 .builder-card-text:hover .builder-card-title { color: var(--accent); }
+
+/* plan page: the need's name opens the need, the room's name opens the room */
+.builder-need-link,
+.builder-room-link { color: inherit; }
+.builder-need-link:hover,
+.builder-room-link:hover { color: var(--accent); }
+.builder-room-link { display: inline-block; }
+
+/* keyboard highlight and the bought badge on candidate cards */
+.builder-card.kb .builder-card-image { outline: 2px solid var(--text); outline-offset: 3px; }
+.builder-card-bought {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+/* need picker: rooms fold like the plan page's needs list */
+.need-picker-list { gap: 6px; }
+.need-picker-head { min-height: 40px; }
+.need-picker-room.closed .builder-room-chevron { transform: rotate(-90deg); }
+.need-picker-count { color: var(--accent); font-weight: 600; }
+.need-picker-room:not(.closed) { margin-bottom: 8px; }
