@@ -279,10 +279,18 @@ export function PlanBuilder({ id }: { id: string }) {
     : []
 
   const planItems = [...picked].map((i) => snap.items.find((x) => x.id === i)).filter((i) => !!i && i.status !== 'rejected')
+  // what each room adds to the plan: a candidate in several needs (a furniture set) is split evenly
+  // over them, so a set covering the living room and the bedroom counts in both; those rooms show ≈
   const roomTotals = new Map<string, number>()
+  const roughRooms = new Set<string>()
   for (const i of planItems) {
-    const roomId = model.needById.get(i!.need_id)?.room_id
-    if (roomId) roomTotals.set(roomId, (roomTotals.get(roomId) ?? 0) + (i!.price ?? 0) * (i!.quantity ?? 1))
+    const rooms = (model.needsOf.get(i!.id) ?? [i!.need_id])
+      .map((n) => model.needById.get(n)?.room_id)
+      .filter((r): r is string => !!r)
+    if (!rooms.length) continue
+    const share = ((i!.price ?? 0) * (i!.quantity ?? 1)) / rooms.length
+    for (const r of rooms) roomTotals.set(r, (roomTotals.get(r) ?? 0) + share)
+    if (new Set(rooms).size > 1) for (const r of rooms) roughRooms.add(r)
   }
   const cost = (list: typeof planItems) => list.reduce((t, i) => t + (i!.price ?? 0) * (i!.quantity ?? 1), 0)
   const total = cost(planItems)
@@ -454,7 +462,10 @@ export function PlanBuilder({ id }: { id: string }) {
                     <RoomIcon name={r.icon} size={14} />
                     <span className="builder-room-name">{r.name}</span>
                     {!!roomTotals.get(r.id) && (
-                      <span className="builder-room-total tnum">{formatPrice(roomTotals.get(r.id)!)}</span>
+                      <span className="builder-room-total tnum" title={roughRooms.has(r.id) ? 'Birden fazla odayı kapsayan takımlar odalara bölünerek tahmini hesaplandı' : undefined}>
+                        {roughRooms.has(r.id) ? '≈ ' : ''}
+                        {formatPrice(Math.round(roomTotals.get(r.id)!))}
+                      </span>
                     )}
                     <span className="builder-room-count tnum">
                       {list.filter((n) => n.status === 'done' || covered.has(n.id)).length}/{list.length}
