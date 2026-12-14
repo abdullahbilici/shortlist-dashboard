@@ -8,7 +8,7 @@ import { AddItemSheet, EditItemSheet } from '../components/AddItem'
 import { Progress, Thumb, TopBar } from '../components/ui'
 import { formatPrice } from '../format'
 import { RoomIcon } from '../icons'
-import { Link } from '../router'
+import { entryState, Link } from '../router'
 import { currentSnapshot } from '../sync'
 import type { Snapshot } from '../snapshot'
 
@@ -67,14 +67,17 @@ export function PlanBuilder({ id }: { id: string }) {
   const snap = useSnapshot()
   const model = useModel(snap)
   const plan = snap?.plans?.find((p) => p.id === id)
-  const [filter, setFilter] = useState<Filter>('all')
+  // where the page was (need, filter, search) lives in this history entry, so coming back from a
+  // candidate or any other link lands on the same spot instead of the first need
+  const [saved] = useState(() => (entryState().plan ?? {}) as { n?: string; filter?: Filter; query?: string })
+  const [filter, setFilter] = useState<Filter>(saved.filter === 'missing' ? 'missing' : 'all')
   // search across needs (and their rooms) and candidates (name, store)
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(saved.query ?? '')
   const searchRef = useRef<HTMLInputElement>(null)
   const q = norm(query.trim())
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [loaded, setLoaded] = useState(false)
-  const [current, setCurrent] = useState<string>(() => new URLSearchParams(location.search).get('n') ?? '')
+  const [current, setCurrent] = useState<string>(() => saved.n ?? new URLSearchParams(location.search).get('n') ?? '')
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<'edit' | 'copy' | null>(null)
   const [editingItem, setEditingItem] = useState<string | null>(null)
@@ -148,6 +151,13 @@ export function PlanBuilder({ id }: { id: string }) {
     if (q ? ordered.some((n) => n.id === current) : current && model.needById.has(current)) return
     if (ordered[0]) setCurrent(ordered[0].id)
   }, [model, loaded, ordered, current, q])
+
+  // remember the spot in this history entry (and the need in the URL, so a reload keeps it too)
+  useEffect(() => {
+    if (!current) return
+    const url = `${location.pathname}?n=${encodeURIComponent(current)}`
+    history.replaceState({ ...entryState(), plan: { n: current, filter, query } }, '', url)
+  }, [current, filter, query])
 
   // keep the chosen need (and on phones its room) in view
   const mobileRef = useRef<HTMLDivElement>(null)

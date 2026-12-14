@@ -2468,3 +2468,10 @@ html.kb-open .login { padding-top: calc(env(safe-area-inset-top) + 12px); paddin
   .builder-need-strip .builder-need.on svg { color: var(--accent); }
   .builder-items { touch-action: pan-y; }
 }
+
+/* Need page: status and required/optional side by side */
+.need-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}

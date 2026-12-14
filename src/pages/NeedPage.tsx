@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ImagePlus, Plus } from 'lucide-react'
+import { CircleAlert, CircleDashed, ImagePlus, Plus } from 'lucide-react'
 import { api, useData, type Item, type Need, type Room } from '../api'
 import { ErrorBox, Loading, TopBar } from '../components/ui'
 import { InlineText } from '../components/InlineEdit'
@@ -29,7 +29,7 @@ export function NeedPage({ id }: { id: string }) {
   const { data, error, reload } = useData<Data>(`/needs/${id}`)
   const [adding, setAdding] = useState(false)
 
-  async function update(fields: Partial<Pick<Need, 'title' | 'notes' | 'status'>>) {
+  async function update(fields: Partial<Pick<Need, 'title' | 'notes' | 'status'>> | { required: boolean }) {
     await api(`/needs/${id}`, { method: 'PATCH', body: fields })
     await reload()
   }
@@ -93,22 +93,46 @@ export function NeedPage({ id }: { id: string }) {
               maxLength={5000}
               onSave={(notes) => update({ notes })}
             />
-            <div className="segmented" role="radiogroup" aria-label="Durum">
-              {NEED_STATUS_ORDER.map((s) => {
-                const Icon = NEED_STATUS[s].icon
-                return (
-                  <button
-                    key={s}
-                    role="radio"
-                    aria-checked={data.need.status === s}
-                    className={data.need.status === s ? 'selected' : ''}
-                    onClick={() => update({ status: s })}
-                  >
-                    <Icon size={15} strokeWidth={2} />
-                    {NEED_STATUS[s].label}
-                  </button>
-                )
-              })}
+            <div className="need-controls">
+              <div className="segmented" role="radiogroup" aria-label="Durum">
+                {NEED_STATUS_ORDER.map((s) => {
+                  const Icon = NEED_STATUS[s].icon
+                  return (
+                    <button
+                      key={s}
+                      role="radio"
+                      aria-checked={data.need.status === s}
+                      className={data.need.status === s ? 'selected' : ''}
+                      onClick={() => update({ status: s })}
+                    >
+                      <Icon size={15} strokeWidth={2} />
+                      {NEED_STATUS[s].label}
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="segmented" role="radiogroup" aria-label="Zorunlu mu">
+                {(
+                  [
+                    [true, 'Zorunlu', CircleAlert],
+                    [false, 'Opsiyonel', CircleDashed],
+                  ] as const
+                ).map(([value, label, Icon]) => {
+                  const on = (data.need.required !== 0) === value
+                  return (
+                    <button
+                      key={label}
+                      role="radio"
+                      aria-checked={on}
+                      className={on ? 'selected' : ''}
+                      onClick={() => !on && update({ required: value })}
+                    >
+                      <Icon size={15} strokeWidth={2} />
+                      {label}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
 
             <div className="section-head">
