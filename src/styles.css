@@ -2424,3 +2424,47 @@ html.kb-open .login { padding-top: calc(env(safe-area-inset-top) + 12px); paddin
 /* plan page search: one line with the filter, full width on phones */
 .builder-search { flex: 1; min-width: 220px; max-width: 520px; }
 @media (max-width: 559px) { .builder-search { max-width: none; flex-basis: 100%; } }
+
+/* plan page: what each room adds to the plan (a candidate counts once, in its own room) */
+.builder-room-total { font-weight: 600; color: var(--text-2); }
+
+/* phones: a strip of rooms, then a strip of that room's needs */
+.builder-mobile { display: none; }
+@media (max-width: 759px) {
+  .builder-needs { display: none; }
+  .builder-mobile { display: grid; gap: 10px; }
+  .builder-strip {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    margin: 0 -20px;
+    padding: 0 20px 2px;
+    scrollbar-width: none;
+  }
+  .builder-strip::-webkit-scrollbar { display: none; }
+  .builder-room-tab {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--text-2);
+    font: inherit;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .builder-room-tab .tnum { color: var(--text-3); font-weight: 500; }
+  .builder-room-tab.on { background: var(--text); color: var(--bg); box-shadow: none; }
+  .builder-room-tab.on .tnum { color: inherit; opacity: 0.7; }
+  .builder-need-strip .builder-need { flex: 0 0 auto; background: var(--fill); white-space: nowrap; min-height: 36px; }
+  .builder-need-strip .builder-need.on { background: var(--accent-soft); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .builder-need-strip .builder-need.on svg { color: var(--accent); }
+  .builder-items { touch-action: pan-y; }
+}

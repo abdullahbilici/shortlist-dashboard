@@ -149,9 +149,13 @@ export function PlanBuilder({ id }: { id: string }) {
     if (ordered[0]) setCurrent(ordered[0].id)
   }, [model, loaded, ordered, current, q])
 
-  // keep the chosen need in view in the needs list
+  // keep the chosen need (and on phones its room) in view
+  const mobileRef = useRef<HTMLDivElement>(null)
+  const itemsRef = useRef<HTMLElement>(null)
   useEffect(() => {
     stripRef.current?.querySelector<HTMLElement>('.builder-need.on')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+    for (const el of mobileRef.current?.querySelectorAll<HTMLElement>('.builder-room-tab.on, .builder-need.on') ?? [])
+      el.scrollIntoView({ block: 'nearest', inline: 'center' })
     setFocus('')
   }, [current])
 
@@ -163,6 +167,7 @@ export function PlanBuilder({ id }: { id: string }) {
   kbActiveRef.current = kbActive
   const keys = useRef<{
     needs: string[]
+    allNeeds: string[]
     current: string
     cards: string[]
     focus: string
@@ -213,6 +218,39 @@ export function PlanBuilder({ id }: { id: string }) {
       window.removeEventListener('pointerdown', onPointer)
     }
   }, [])
+  // phones: a sideways swipe over the candidates moves to the previous or next need
+  useEffect(() => {
+    const el = itemsRef.current
+    if (!el) return
+    let x0 = 0
+    let y0 = 0
+    let tracking = false
+    const onStart = (e: TouchEvent) => {
+      const t = e.touches[0]
+      tracking = e.touches.length === 1 && t.clientX > 24 && t.clientX < window.innerWidth - 24
+      x0 = t.clientX
+      y0 = t.clientY
+    }
+    const onEnd = (e: TouchEvent) => {
+      if (!tracking) return
+      tracking = false
+      const t = e.changedTouches[0]
+      const dx = t.clientX - x0
+      const dy = t.clientY - y0
+      const k = keys.current
+      if (!k || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5 || !k.allNeeds.length) return
+      const at = k.allNeeds.indexOf(k.current)
+      const next = k.allNeeds[(at + (dx < 0 ? 1 : -1) + k.allNeeds.length) % k.allNeeds.length]
+      if (next) setCurrent(next)
+    }
+    el.addEventListener('touchstart', onStart, { passive: true })
+    el.addEventListener('touchend', onEnd)
+    return () => {
+      el.removeEventListener('touchstart', onStart)
+      el.removeEventListener('touchend', onEnd)
+    }
+  }, [loaded])
+
   // the highlighted card stays in view
   useEffect(() => {
     if (kbActive) document.querySelector('.builder-card.kb')?.scrollIntoView({ block: 'nearest' })
@@ -241,6 +279,11 @@ export function PlanBuilder({ id }: { id: string }) {
     : []
 
   const planItems = [...picked].map((i) => snap.items.find((x) => x.id === i)).filter((i) => !!i && i.status !== 'rejected')
+  const roomTotals = new Map<string, number>()
+  for (const i of planItems) {
+    const roomId = model.needById.get(i!.need_id)?.room_id
+    if (roomId) roomTotals.set(roomId, (roomTotals.get(roomId) ?? 0) + (i!.price ?? 0) * (i!.quantity ?? 1))
+  }
   const cost = (list: typeof planItems) => list.reduce((t, i) => t + (i!.price ?? 0) * (i!.quantity ?? 1), 0)
   const total = cost(planItems)
   const spent = cost(planItems.filter((i) => i!.status === 'bought'))
@@ -284,6 +327,7 @@ export function PlanBuilder({ id }: { id: string }) {
 
   keys.current = {
     needs: ordered.filter((n) => q || !closed.has(n.room_id)).map((n) => n.id),
+    allNeeds: ordered.map((n) => n.id),
     current,
     cards: candidates.map((i) => i.id),
     focus,
@@ -350,6 +394,51 @@ export function PlanBuilder({ id }: { id: string }) {
         </div>
 
         <div className="builder">
+          {/* phones: pick a room, then one of its needs; swipe the candidates to move between needs */}
+          <div className="builder-mobile" ref={mobileRef}>
+            <div className="builder-strip builder-room-strip" role="tablist" aria-label="Odalar">
+              {model.rooms.map((r) => {
+                const list = shown.filter((n) => n.room_id === r.id)
+                if (!list.length) return null
+                const done = list.filter((n) => n.status === 'done' || covered.has(n.id)).length
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={need?.room_id === r.id}
+                    className={`builder-room-tab ${need?.room_id === r.id ? 'on' : ''}`}
+                    onClick={() => setCurrent(list[0].id)}
+                  >
+                    <RoomIcon name={r.icon} size={14} />
+                    {r.name}
+                    <span className="tnum">
+                      {done}/{list.length}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+            <div className="builder-strip builder-need-strip" aria-label="İhtiyaçlar">
+              {shown
+                .filter((n) => n.room_id === need?.room_id)
+                .map((n) => {
+                  const ok = n.status === 'done' || covered.has(n.id)
+                  return (
+                    <button
+                      key={n.id}
+                      type="button"
+                      className={`builder-need ${n.id === current ? 'on' : ''} ${ok ? 'ok' : ''} ${n.required === 0 ? 'optional' : ''}`}
+                      onClick={() => setCurrent(n.id)}
+                    >
+                      {ok ? <CircleCheck size={16} strokeWidth={2.25} /> : <Circle size={16} strokeWidth={2} />}
+                      <span>{n.title}</span>
+                    </button>
+                  )
+                })}
+            </div>
+          </div>
+
           <nav className="builder-needs" ref={stripRef} aria-label="İhtiyaçlar">
             {model.rooms.map((r) => {
               const list = shown.filter((n) => n.room_id === r.id)
@@ -364,6 +453,9 @@ export function PlanBuilder({ id }: { id: string }) {
                   >
                     <RoomIcon name={r.icon} size={14} />
                     <span className="builder-room-name">{r.name}</span>
+                    {!!roomTotals.get(r.id) && (
+                      <span className="builder-room-total tnum">{formatPrice(roomTotals.get(r.id)!)}</span>
+                    )}
                     <span className="builder-room-count tnum">
                       {list.filter((n) => n.status === 'done' || covered.has(n.id)).length}/{list.length}
                     </span>
@@ -389,7 +481,7 @@ export function PlanBuilder({ id }: { id: string }) {
             {!shown.length && <p className="empty-note">{q ? 'Eşleşen ihtiyaç ya da aday yok.' : 'Eksik ihtiyaç kalmadı.'}</p>}
           </nav>
 
-          <section className="builder-items" aria-live="polite">
+          <section className="builder-items" aria-live="polite" ref={itemsRef}>
             {need && (
               <>
                 <div className="builder-items-head">
